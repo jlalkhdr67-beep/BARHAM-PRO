@@ -4,7 +4,6 @@ import {
   Package,
   Wrench,
   Receipt,
-  Users,
   Building2,
   Plus,
   Edit2,
@@ -39,7 +38,7 @@ import {
 } from 'lucide-react';
 import { MockDataService } from '../../services/MockDataService';
 import { useAuth } from '../../context/AuthContext';
-import { Product, MaintenanceTicket, MaintenanceStage, Invoice, Branch, Staff, MaintenanceStatus, Shop, Offer, ProductOrder, ProductOrderStatus, AppNotification, UserProfile } from '../../types';
+import { Product, MaintenanceTicket, MaintenanceStage, Invoice, Branch, Staff, MaintenanceStatus, Shop, Offer, ProductOrder, ProductOrderStatus, AppNotification } from '../../types';
 import { UserProfileModal } from '../common/UserProfileModal';
 import { formatIQD, printInvoicePDF, printThermalReceipt88mm, printThermalReceipt44mm } from '../../utils/pdfGenerator';
 import { generateBarcodeDataUrl, generateQRCodeDataUrl } from '../../utils/barcodeUtils';
@@ -55,10 +54,7 @@ import {
   subscribeToProductsFromFirestore,
   subscribeToTicketsFromFirestore,
   subscribeToOrdersFromFirestore,
-  subscribeToNotificationsFromFirestore,
   subscribeToInvoicesFromFirestore,
-  subscribeToUsersFromFirestore,
-  deleteUserFromFirestore,
   updateUserProfile as updateFirestoreUserProfile
 } from '../../services/firebase';
 import { IRAQI_GOVERNORATES } from '../../utils/governorates';
@@ -69,8 +65,8 @@ interface OwnerDashboardProps {
 
 export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }) => {
   const { userProfile, updateUserProfile, logout } = useAuth();
-  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'products' | 'orders' | 'maintenance' | 'invoices' | 'branches' | 'staff' | 'users' | 'offers' | 'more'>('overview');
-  const [moreSubTab, setMoreSubTab] = useState<'invoices' | 'offers' | 'branches' | 'staff' | 'users'>('invoices');
+  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'products' | 'orders' | 'maintenance' | 'invoices' | 'branches' | 'staff' | 'offers' | 'more'>('overview');
+  const [moreSubTab, setMoreSubTab] = useState<'invoices' | 'offers' | 'branches' | 'staff'>('invoices');
 
   // Profile Edit State
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -98,9 +94,6 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
   const [branches, setBranches] = useState<Branch[]>([]);
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [offersList, setOffersList] = useState<Offer[]>([]);
-  const [usersList, setUsersList] = useState<UserProfile[]>([]);
-  const [userSearchQuery, setUserSearchQuery] = useState('');
-  const [userRoleFilter, setUserRoleFilter] = useState<'all' | 'customer' | 'owner' | 'staff'>('all');
   const [loading, setLoading] = useState(true);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
@@ -123,6 +116,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
   const [prodCategory, setProdCategory] = useState('قطع غيار شاشات');
   const [prodImage, setProdImage] = useState('https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=600&auto=format&fit=crop&q=80');
   const [uploadingImg, setUploadingImg] = useState(false);
+  const [productFormError, setProductFormError] = useState('');
 
   // Maintenance Ticket Edit Modal State
   const [showTicketModal, setShowTicketModal] = useState(false);
@@ -248,36 +242,31 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
   useEffect(() => {
     fetchData();
 
-    // Subscribe to Firestore real-time updates for Products, Tickets, and Orders
+    const ownerShopId = userProfile?.shopId || '';
+
+    // Subscribe to Firestore real-time updates for this shop only (لا يتم عرض بيانات المحلات الأخرى)
     const unsubProducts = subscribeToProductsFromFirestore((firestoreProducts) => {
-      const list = firestoreProducts || [];
+      const list = (firestoreProducts || []).filter((p) => p.shopId === ownerShopId);
       setProducts(list);
       MockDataService.saveProducts(list);
     });
 
     const unsubTickets = subscribeToTicketsFromFirestore((firestoreTickets) => {
-      const list = firestoreTickets || [];
+      const list = (firestoreTickets || []).filter((t) => t.shopId === ownerShopId);
       setTickets(list);
       MockDataService.saveTickets(list);
     });
 
     const unsubOrders = subscribeToOrdersFromFirestore((firestoreOrders) => {
-      const list = firestoreOrders || [];
+      const list = (firestoreOrders || []).filter((o) => o.shopId === ownerShopId);
       setProductOrders(list);
       MockDataService.saveProductOrders(list);
     });
 
     const unsubInvoices = subscribeToInvoicesFromFirestore((firestoreInvoices) => {
-      const list = firestoreInvoices || [];
+      const list = (firestoreInvoices || []).filter((inv) => inv.shopId === ownerShopId);
       setInvoices(list);
       MockDataService.saveInvoices(list);
-    });
-
-    const unsubUsers = subscribeToUsersFromFirestore((firestoreUsers) => {
-      if (firestoreUsers && firestoreUsers.length > 0) {
-        firestoreUsers.forEach((u) => MockDataService.addUser(u));
-      }
-      setUsersList(MockDataService.getUsers());
     });
 
     return () => {
@@ -285,7 +274,6 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
       unsubTickets();
       unsubOrders();
       unsubInvoices();
-      unsubUsers();
     };
   }, [userProfile]);
 
@@ -306,13 +294,13 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
         setMandatoryServices(targetShop.services || []);
         setBranches(targetShop.branches || []);
       }
-      setProducts(MockDataService.getProducts());
-      setTickets(MockDataService.getTickets());
-      setInvoices(MockDataService.getInvoices());
+      const ownerShopId = userProfile?.shopId || targetShop?.id || '';
+      setProducts(MockDataService.getProducts().filter((p) => p.shopId === ownerShopId));
+      setTickets(MockDataService.getTickets().filter((t) => t.shopId === ownerShopId));
+      setInvoices(MockDataService.getInvoices().filter((inv) => inv.shopId === ownerShopId));
       setStaffList(MockDataService.getStaff());
       setOffersList(MockDataService.getOffers());
-      setProductOrders(MockDataService.getProductOrders());
-      setUsersList(MockDataService.getUsers());
+      setProductOrders(MockDataService.getProductOrders().filter((o) => o.shopId === ownerShopId));
     } catch (err) {
       console.error(err);
     } finally {
@@ -355,6 +343,27 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
   // Save / Update Product
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    setProductFormError('');
+
+    const shopId = userProfile?.shopId || 'shop_barham_main';
+    const trimmedName = prodName.trim();
+
+    // منع تكرار المنتج بنفس الاسم داخل نفس المحل (يظهر منتج واحد فقط)
+    const existingProductNames = [
+      ...products,
+      ...MockDataService.getProducts().filter((p) => p.shopId === shopId)
+    ];
+    const duplicate = existingProductNames.find(
+      (p) =>
+        p.shopId === shopId &&
+        p.name.trim().toLowerCase() === trimmedName.toLowerCase() &&
+        p.id !== editingProdId
+    );
+    if (duplicate) {
+      setProductFormError('هذا المنتج موجود مسبقاً في متجرك. لا يمكن إضافته مرتين.');
+      return;
+    }
+
     const barcode = `BRH-${Math.floor(10000000 + Math.random() * 90000000)}`;
     const qrCode = `QR-${barcode}`;
     const imgToUse = prodImage || 'https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=600&auto=format&fit=crop&q=80';
@@ -380,9 +389,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
     } else {
       const newProd: Product = {
         id: `prod_${Date.now()}`,
-        shopId: userProfile?.shopId || 'shop_barham_main',
+        shopId,
         shopName: userProfile?.displayName ? `متجر ${userProfile.displayName}` : 'مركز برهم برو للصيانة والبرمجيات',
-        name: prodName,
+        name: trimmedName,
         description: 'منتج أو قطعة غيار معتمدة بالضمان الأصلي من المركز.',
         priceIQD: Number(prodPrice),
         quantity: Number(prodQty),
@@ -407,6 +416,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
     setProdQty(10);
     setProdImage('https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=600&auto=format&fit=crop&q=80');
     setEditingProdId(null);
+    setProductFormError('');
   };
 
   const handleDeleteProduct = async (id: string) => {
@@ -1322,13 +1332,6 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
             </button>
           )}
           <button
-            onClick={() => setActiveSubTab('users')}
-            className="bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-purple-600/20 cursor-pointer"
-          >
-            <Users className="w-4 h-4" />
-            <span>إدارة المستخدمين 👥</span>
-          </button>
-          <button
             onClick={() => setShowInvoiceModal(true)}
             className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-emerald-600/20"
           >
@@ -1508,16 +1511,6 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
               </button>
 
               <button
-                onClick={() => setActiveSubTab('users')}
-                className="bg-[#101726] hover:bg-[#182235] border border-slate-800/80 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 transition-all group shadow-md"
-              >
-                <div className="w-10 h-10 rounded-xl bg-purple-600/15 border border-purple-500/20 flex items-center justify-center text-purple-400 group-hover:scale-110 transition-transform">
-                  <Users className="w-5 h-5" />
-                </div>
-                <span className="text-xs font-bold text-slate-200">إدارة المستخدمين</span>
-              </button>
-
-              <button
                 onClick={() => setActiveSubTab('orders')}
                 className="bg-[#101726] hover:bg-[#182235] border border-slate-800/80 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 transition-all group shadow-md"
               >
@@ -1562,7 +1555,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
-                  {products.map((prod) => (
+                  {shopProducts.map((prod) => (
                     <tr key={prod.id} className="hover:bg-slate-800/40 transition-colors">
                       <td className="p-3.5 flex items-center gap-3">
                         <img
@@ -1626,12 +1619,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
           <div className="flex justify-between items-center">
             <h3 className="text-lg font-black text-white">إدارة طلبات الصيانة والموافقة عليها</h3>
             <span className="text-xs text-amber-400 font-bold bg-amber-500/10 border border-amber-500/20 px-3 py-1 rounded-full">
-              عدد الطلبات بانتظار موافقة المالك: {tickets.filter(t => t.status === 'pending_owner_approval').length}
+              عدد الطلبات بانتظار موافقة المالك: {shopTickets.filter(t => t.status === 'pending_owner_approval').length}
             </span>
           </div>
 
           <div className="space-y-3">
-            {tickets.map((t) => {
+            {shopTickets.map((t) => {
               const isPendingApproval = t.status === 'pending_owner_approval';
               const isRejected = t.status === 'rejected';
 
@@ -1757,20 +1750,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
       )}
 
       {/* MORE SECTIONS CONTAINER */}
-      {(activeSubTab === 'more' || activeSubTab === 'invoices' || activeSubTab === 'offers' || activeSubTab === 'branches' || activeSubTab === 'staff' || activeSubTab === 'users') && (
+      {(activeSubTab === 'more' || activeSubTab === 'invoices' || activeSubTab === 'offers' || activeSubTab === 'branches' || activeSubTab === 'staff') && (
         <div className="space-y-6">
           <div className="bg-[#101726] border border-slate-800/80 p-2 rounded-2xl flex items-center justify-around gap-1 overflow-x-auto shadow-md">
-            <button
-              onClick={() => { setActiveSubTab('more'); setMoreSubTab('users'); }}
-              className={`flex-1 min-w-[130px] py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                (activeSubTab === 'users' || (activeSubTab === 'more' && moreSubTab === 'users'))
-                  ? 'bg-purple-600 text-white shadow-lg'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
-              }`}
-            >
-              <Users className="w-4 h-4 text-purple-300" />
-              <span>الزبائن والمستخدمون 👥</span>
-            </button>
             <button
               onClick={() => { setActiveSubTab('more'); setMoreSubTab('invoices'); }}
               className={`flex-1 min-w-[120px] py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
@@ -1824,13 +1806,6 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
                 <h3 className="text-lg font-black text-white">التقارير المالية وسجل الفواتير وطباعة الـ PDF</h3>
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={() => setActiveSubTab('users')}
-                    className="bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs px-4 py-2 rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-purple-600/20 cursor-pointer"
-                  >
-                    <Users className="w-4 h-4" />
-                    <span>إدارة المستخدمين 👥</span>
-                  </button>
-                  <button
                     onClick={() => {
                       setInvoicePrintFormat('A4');
                       setInvCustomerName('');
@@ -1849,7 +1824,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {invoices.map((inv) => (
+                {shopInvoices.map((inv) => (
                   <div key={inv.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
                     <div className="flex justify-between items-center border-b border-slate-800 pb-2">
                       <span className="font-bold text-blue-400 text-xs">#{inv.invoiceNumber}</span>
@@ -1972,190 +1947,6 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
             </div>
           )}
 
-          {/* SUBTAB: USERS MANAGEMENT */}
-          {(activeSubTab === 'users' || (activeSubTab === 'more' && moreSubTab === 'users')) && (
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
-                <div>
-                  <h3 className="text-xl font-black text-white flex items-center gap-2">
-                    <Users className="w-6 h-6 text-purple-400" />
-                    <span>إدارة المستخدمين والزبائن والكادر</span>
-                  </h3>
-                  <p className="text-xs text-slate-400 mt-1">التحكم بكافة حسابات العملاء، الفنيين، والموظفين المسجلين في النظام</p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setShowStaffModal(true)}
-                    className="bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs px-4 py-2.5 rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-purple-600/20 cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>إضافة موظف / فني جديد</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* User Role Filter & Search */}
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="relative w-full sm:w-80">
-                  <Search className="w-4 h-4 text-slate-500 absolute right-3.5 top-3" />
-                  <input
-                    type="text"
-                    placeholder="ابحث بالاسم، البريد أو الهاتف..."
-                    value={userSearchQuery}
-                    onChange={(e) => setUserSearchQuery(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-800 rounded-xl pr-10 pl-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-purple-500"
-                  />
-                </div>
-
-                <div className="flex items-center gap-2 overflow-x-auto w-full sm:w-auto pb-1">
-                  {[
-                    { id: 'all', label: 'جميع المستخدمين' },
-                    { id: 'customer', label: 'الزبائن' },
-                    { id: 'staff', label: 'الموظفين والفنيين' },
-                    { id: 'owner', label: 'أصحاب المحلات' },
-                  ].map((filter) => (
-                    <button
-                      key={filter.id}
-                      onClick={() => setUserRoleFilter(filter.id as any)}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                        userRoleFilter === filter.id
-                          ? 'bg-purple-600 text-white shadow-md shadow-purple-600/20'
-                          : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {filter.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Users Table */}
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-right text-xs">
-                    <thead className="bg-slate-950 text-slate-400 border-b border-slate-800 font-bold">
-                      <tr>
-                        <th className="p-3.5">المستخدم</th>
-                        <th className="p-3.5">البريد الإلكتروني</th>
-                        <th className="p-3.5">رقم الهاتف</th>
-                        <th className="p-3.5">نوع الحساب</th>
-                        <th className="p-3.5 text-center">الحالة</th>
-                        <th className="p-3.5 text-center">الإجراءات</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/60">
-                      {usersList
-                        .filter((u) => {
-                          const matchesSearch =
-                            !userSearchQuery ||
-                            u.displayName?.toLowerCase().includes(userSearchQuery.toLowerCase()) ||
-                            u.email?.toLowerCase().includes(userSearchQuery.toLowerCase()) ||
-                            u.phoneNumber?.includes(userSearchQuery);
-                          const matchesRole =
-                            userRoleFilter === 'all' ||
-                            (userRoleFilter === 'staff' ? u.role === 'staff' || u.role === 'tech' : u.role === userRoleFilter);
-                          return matchesSearch && matchesRole;
-                        })
-                        .map((u) => (
-                          <tr key={u.uid} className="hover:bg-slate-800/40 transition-colors">
-                            <td className="p-3.5 font-bold text-white flex items-center gap-3">
-                              <div className="w-9 h-9 rounded-xl bg-purple-600/20 border border-purple-500/30 flex items-center justify-center text-purple-300 font-bold shrink-0 overflow-hidden">
-                                {u.photoURL ? (
-                                  <img src={u.photoURL} alt={u.displayName} className="w-full h-full object-cover" />
-                                ) : (
-                                  u.displayName?.charAt(0) || 'U'
-                                )}
-                              </div>
-                              <div>
-                                <span className="font-bold text-white block">{u.displayName || 'مستخدم بدون اسم'}</span>
-                                <span className="text-[10px] text-slate-500">ID: {u.uid.slice(0, 8)}...</span>
-                              </div>
-                            </td>
-                            <td className="p-3.5 text-slate-300 font-mono text-[11px]">{u.email || 'غير توفر'}</td>
-                            <td className="p-3.5 font-mono text-emerald-400">{u.phoneNumber || 'غير مسجل'}</td>
-                            <td className="p-3.5">
-                              <span
-                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
-                                  u.role === 'admin'
-                                    ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-                                    : u.role === 'owner'
-                                    ? 'bg-blue-500/20 text-blue-300 border-blue-500/30'
-                                    : u.role === 'staff'
-                                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
-                                    : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                                }`}
-                              >
-                                {u.role === 'admin'
-                                  ? 'مالك النظام'
-                                  : u.role === 'owner'
-                                  ? 'صاحب محل'
-                                  : u.role === 'staff'
-                                  ? 'موظف فني'
-                                  : 'زبون'}
-                              </span>
-                            </td>
-                            <td className="p-3.5 text-center">
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                  u.status === 'suspended'
-                                    ? 'bg-red-500/20 text-red-400 border border-red-500/30'
-                                    : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                                }`}
-                              >
-                                {u.status === 'suspended' ? 'معطل' : 'نشط'}
-                              </span>
-                            </td>
-                            <td className="p-3.5 text-center">
-                              <div className="flex items-center justify-center gap-2">
-                                <button
-                                  onClick={async () => {
-                                    const newStatus = u.status === 'suspended' ? 'active' : 'suspended';
-                                    await updateFirestoreUserProfile(u.uid, { status: newStatus });
-                                    MockDataService.updateUser(u.uid, { status: newStatus });
-                                    setUsersList((prev) =>
-                                      prev.map((usr) => (usr.uid === u.uid ? { ...usr, status: newStatus } : usr))
-                                    );
-                                  }}
-                                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all border cursor-pointer ${
-                                    u.status === 'suspended'
-                                      ? 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border-emerald-500/30'
-                                      : 'bg-amber-600/20 hover:bg-amber-600/30 text-amber-400 border-amber-500/30'
-                                  }`}
-                                >
-                                  {u.status === 'suspended' ? 'تفعيل' : 'تعطيل'}
-                                </button>
-                                {u.role !== 'admin' && (
-                                  <button
-                                    onClick={() => {
-                                      setConfirmModal({
-                                        isOpen: true,
-                                        title: 'حذف المستخدم',
-                                        message: `هل أنت متأكد من حذف المستخدم "${u.displayName}" نهائياً؟`,
-                                        onConfirm: async () => {
-                                          await deleteUserFromFirestore(u.uid);
-                                          MockDataService.deleteUser(u.uid);
-                                          setUsersList((prev) => prev.filter((usr) => usr.uid !== u.uid));
-                                          setConfirmModal((prev) => ({ ...prev, isOpen: false }));
-                                        },
-                                      });
-                                    }}
-                                    className="p-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 rounded-lg transition-all cursor-pointer"
-                                    title="حذف المستخدم"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
           {(activeSubTab === 'staff' || (activeSubTab === 'more' && moreSubTab === 'staff')) && (
             <div className="space-y-4">
               <div className="flex justify-between items-center">
@@ -2501,6 +2292,11 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
             <h4 className="text-lg font-black text-white mb-4">{editingProdId ? 'تعديل بيانات المنتج' : 'إضافة منتج جديد'}</h4>
 
             <form onSubmit={handleSaveProduct} className="space-y-3 text-xs">
+              {productFormError && (
+                <div className="bg-red-500/10 border border-red-500/30 text-red-400 p-2.5 rounded-xl font-bold text-center">
+                  {productFormError}
+                </div>
+              )}
               <div>
                 <label className="block text-slate-300 mb-1">اسم المنتج / قطعة الغيار</label>
                 <input
@@ -3301,20 +3097,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
           className={`flex flex-col items-center gap-1 relative transition-colors ${activeSubTab === 'maintenance' ? 'text-blue-500 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
         >
           <Wrench className="w-5 h-5" />
-          {tickets.filter(t => t.status === 'pending_owner_approval').length > 0 && (
+          {shopTickets.filter(t => t.status === 'pending_owner_approval').length > 0 && (
             <span className="absolute -top-1 right-2 bg-red-500 text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center animate-pulse">
-              {tickets.filter(t => t.status === 'pending_owner_approval').length}
+              {shopTickets.filter(t => t.status === 'pending_owner_approval').length}
             </span>
           )}
           <span className="text-[11px]">الصيانة</span>
-        </button>
-
-        <button
-          onClick={() => { setActiveSubTab('more'); setMoreSubTab('users'); }}
-          className={`flex flex-col items-center gap-1 transition-colors cursor-pointer ${activeSubTab === 'users' || (activeSubTab === 'more' && moreSubTab === 'users') ? 'text-purple-400 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
-        >
-          <Users className="w-5 h-5" />
-          <span className="text-[11px]">المستخدمين</span>
         </button>
 
         <button

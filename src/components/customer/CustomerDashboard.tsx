@@ -163,37 +163,32 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
     fetchData();
 
     const unsubShops = subscribeToShopsFromFirestore((firestoreShops) => {
-      if (firestoreShops && firestoreShops.length > 0) {
-        setShops(firestoreShops);
-        firestoreShops.forEach((s) => MockDataService.addShop(s));
-      }
+      const list = firestoreShops || [];
+      setShops(list);
+      list.forEach((s) => MockDataService.addShop(s));
     });
 
     const unsubProducts = subscribeToProductsFromFirestore((firestoreProducts) => {
-      if (firestoreProducts && firestoreProducts.length > 0) {
-        setProducts(firestoreProducts);
-        firestoreProducts.forEach((p) => MockDataService.addProduct(p));
-      }
+      const list = firestoreProducts || [];
+      setProducts(list);
+      list.forEach((p) => MockDataService.addProduct(p));
     });
 
+    const customerId = userProfile?.uid || '';
     const unsubTickets = subscribeToTicketsFromFirestore((firestoreTickets) => {
-      if (firestoreTickets && firestoreTickets.length > 0) {
-        setMaintenanceTickets(firestoreTickets);
-        firestoreTickets.forEach((t) => MockDataService.addTicket(t));
-      }
+      const list = firestoreTickets || [];
+      setMaintenanceTickets(customerId ? list.filter((t) => t.customerId === customerId) : list);
+      list.forEach((t) => MockDataService.addTicket(t));
     });
 
     const unsubOrders = subscribeToOrdersFromFirestore((firestoreOrders) => {
-      if (firestoreOrders && firestoreOrders.length > 0) {
-        setCustomerOrders(firestoreOrders);
-        firestoreOrders.forEach((o) => MockDataService.addProductOrder(o));
-      }
+      const list = firestoreOrders || [];
+      setCustomerOrders(customerId ? list.filter((o) => o.customerId === customerId) : list);
+      list.forEach((o) => MockDataService.addProductOrder(o));
     });
 
     const unsubNotifications = subscribeToNotificationsFromFirestore((firestoreNotifications) => {
-      if (firestoreNotifications && firestoreNotifications.length > 0) {
-        setCustomerNotifications(firestoreNotifications);
-      }
+      setCustomerNotifications(firestoreNotifications || []);
     });
 
     return () => {
@@ -223,15 +218,28 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
     }
   };
 
+  const currentCustomerId = userProfile?.uid || `guest_${Date.now()}`;
+
   const myOrders = useMemo(() => {
-    const cId = userProfile?.uid || 'customer_demo_1';
-    return customerOrders.filter((o) => o.customerId === cId);
-  }, [customerOrders, userProfile]);
+    return customerOrders.filter((o) => o.customerId === currentCustomerId);
+  }, [customerOrders, currentCustomerId]);
+
+  // عرض بيانات الزبون الخاصة به فقط (لا يتم عرض بيانات زبائن آخرين أو بيانات وهمية)
+  const myTickets = useMemo(() => {
+    return maintenanceTickets.filter((t) => t.customerId === currentCustomerId);
+  }, [maintenanceTickets, currentCustomerId]);
+
+  const myInvoices = useMemo(() => {
+    return invoices.filter((inv) => inv.customerId === currentCustomerId);
+  }, [invoices, currentCustomerId]);
+
+  const myWarranties = useMemo(() => {
+    return warranties.filter((w) => w.customerId === currentCustomerId);
+  }, [warranties, currentCustomerId]);
 
   const myNotifications = useMemo(() => {
-    const uId = userProfile?.uid || 'customer_demo_1';
-    return customerNotifications.filter((n) => n.userId === uId || n.userId === 'all');
-  }, [customerNotifications, userProfile]);
+    return customerNotifications.filter((n) => n.userId === currentCustomerId || n.userId === 'all');
+  }, [customerNotifications, currentCustomerId]);
 
   const unreadNotificationsCount = useMemo(() => {
     return myNotifications.filter((n) => !n.read).length;
@@ -420,6 +428,25 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
       } catch (err) {
         console.warn('Error saving new ticket to Firestore:', err);
       }
+
+      // إشعار فوري لصاحب المحل بطلب الصيانة (يصل مباشرة عبر اشتراك Firestore)
+      const ownerNotification: AppNotification = {
+        id: `notif_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        userId: selectedShop.ownerId,
+        title: 'طلب صيانة جديد ⚡',
+        message: `وصلك طلب صيانة جديد برقم ${newTicketNumber} من الزبون ${finalCustomerName} (${finalCustomerPhone}) للجهاز: ${deviceType}. يرجى مراجعة الطلب والموافقة وتحديد التكلفة.`,
+        type: 'maintenance',
+        category: 'maintenance',
+        createdAt: new Date().toISOString(),
+        read: false
+      };
+      MockDataService.addNotification(ownerNotification);
+      try {
+        await setNotificationInFirestore(ownerNotification);
+      } catch (err) {
+        console.warn('Error saving maintenance notification to Firestore:', err);
+      }
+
       setMaintenanceTickets(MockDataService.getTickets());
       setTicketSuccessMsg(`تم تقديم طلب الصيانة بنجاح! رقم التذكرة الخـاص بك هو: ${newTicketNumber}`);
       setTimeout(() => {
@@ -439,7 +466,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   const handleSearchTicket = (e: React.FormEvent) => {
     e.preventDefault();
     if (!trackTicketNumber.trim()) return;
-    const match = maintenanceTickets.find(
+    const match = myTickets.find(
       (t) => t.ticketNumber.toLowerCase() === trackTicketNumber.trim().toLowerCase()
     );
     setFoundTicket(match || null);
@@ -531,7 +558,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             <Wrench className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-xl font-black text-white">{maintenanceTickets.length}</div>
+            <div className="text-xl font-black text-white">{myTickets.length}</div>
             <div className="text-xs text-slate-400 font-medium">طلبات الصيانة الخاصة بي</div>
           </div>
         </div>
@@ -544,7 +571,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             <Smartphone className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-xl font-black text-white">{maintenanceTickets.length}</div>
+            <div className="text-xl font-black text-white">{myTickets.length}</div>
             <div className="text-xs text-slate-400 font-medium">أجهزتي المسجلة</div>
           </div>
         </div>
@@ -557,7 +584,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-xl font-black text-white">{warranties.length}</div>
+            <div className="text-xl font-black text-white">{myWarranties.length}</div>
             <div className="text-xs text-slate-400 font-medium">الضمانات الفعالة</div>
           </div>
         </div>
@@ -570,7 +597,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             <Receipt className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-xl font-black text-white">{invoices.length}</div>
+            <div className="text-xl font-black text-white">{myInvoices.length}</div>
             <div className="text-xs text-slate-400 font-medium">الفواتير الإلكترونية</div>
           </div>
         </div>
@@ -663,98 +690,46 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             </div>
           </div>
 
-          {/* Section: المتاجر المميزة (Featured Stores) */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">المتاجر المميزة</h3>
-              <button onClick={() => handleTabChange('home')} className="text-xs font-bold text-blue-500 hover:text-blue-400">
-                عرض الكل
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {/* Store 1 */}
-              <div
-                onClick={() => {
-                  if (shops[0]) onSelectShop(shops[0]);
-                }}
-                className="bg-[#101726] border border-slate-800/80 hover:border-blue-500/50 rounded-2xl p-4 flex items-center gap-3 cursor-pointer transition-all shadow-md group"
-              >
-                <div className="w-12 h-12 rounded-xl bg-slate-800 overflow-hidden shrink-0 border border-slate-700/60">
-                  <img
-                    src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=200&q=80"
-                    alt="Smart Fix"
-                    className="w-full h-full object-cover group-hover:scale-110 transition-transform"
-                  />
-                </div>
-                <div className="space-y-0.5 flex-1 min-w-0">
-                  <h4 className="font-bold text-sm text-white group-hover:text-blue-400 transition-colors truncate">Smart Fix</h4>
-                  <div className="text-xs text-slate-400 flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                    <span>البصرة</span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1 text-xs font-bold text-amber-400 bg-amber-500/10 px-2 py-1 rounded-lg border border-amber-500/20">
-                  <Star className="w-3.5 h-3.5 fill-amber-400" />
-                  <span>4.6</span>
-                </div>
+          {/* Section: المتاجر المميزة - تعرض المحلات الحقيقية المعتمدة فقط (بدون بيانات وهمية) */}
+          {uniqueShops.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-white">أبرز المحلات المعتمدة</h3>
+                <button onClick={() => handleTabChange('shops')} className="text-xs font-bold text-blue-500 hover:text-blue-400">
+                  عرض الكل
+                </button>
               </div>
 
-              {/* Store 2 */}
-              <div
-                onClick={() => {
-                  if (shops[1]) onSelectShop(shops[1]);
-                }}
-                className="bg-[#101726] border border-slate-800/80 hover:border-blue-500/50 rounded-2xl p-4 flex items-center gap-3 cursor-pointer transition-all shadow-md group"
-              >
-                <div className="w-12 h-12 rounded-xl bg-slate-800 overflow-hidden shrink-0 border border-slate-700/60">
-                  <img
-                    src="https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=200&q=80"
-                    alt="Mobile House"
-                    className="w-full h-full object-cover group-hover:scale-110 transition-transform"
-                  />
-                </div>
-                <div className="space-y-0.5 flex-1 min-w-0">
-                  <h4 className="font-bold text-sm text-white group-hover:text-blue-400 transition-colors truncate">Mobile House</h4>
-                  <div className="text-xs text-slate-400 flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                    <span>اربيل</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {uniqueShops.slice(0, 3).map((shop) => (
+                  <div
+                    key={shop.id}
+                    onClick={() => onSelectShop(shop)}
+                    className="bg-[#101726] border border-slate-800/80 hover:border-blue-500/50 rounded-2xl p-4 flex items-center gap-3 cursor-pointer transition-all shadow-md group"
+                  >
+                    <div className="w-12 h-12 rounded-xl bg-slate-800 overflow-hidden shrink-0 border border-slate-700/60">
+                      <img
+                        src={shop.logo}
+                        alt={shop.name}
+                        className="w-full h-full object-cover group-hover:scale-110 transition-transform"
+                      />
+                    </div>
+                    <div className="space-y-0.5 flex-1 min-w-0">
+                      <h4 className="font-bold text-sm text-white group-hover:text-blue-400 transition-colors truncate">{shop.name}</h4>
+                      <div className="text-xs text-slate-400 flex items-center gap-1">
+                        <MapPin className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                        <span>{shop.city}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 text-xs font-bold text-amber-400 bg-amber-500/10 px-2 py-1 rounded-lg border border-amber-500/20">
+                      <Star className="w-3.5 h-3.5 fill-amber-400" />
+                      <span>{shop.rating?.toFixed(1) || '5.0'}</span>
+                    </div>
                   </div>
-                </div>
-                <div className="flex items-center gap-1 text-xs font-bold text-amber-400 bg-amber-500/10 px-2 py-1 rounded-lg border border-amber-500/20">
-                  <Star className="w-3.5 h-3.5 fill-amber-400" />
-                  <span>4.7</span>
-                </div>
-              </div>
-
-              {/* Store 3 */}
-              <div
-                onClick={() => {
-                  if (shops[2]) onSelectShop(shops[2]);
-                }}
-                className="bg-[#101726] border border-slate-800/80 hover:border-blue-500/50 rounded-2xl p-4 flex items-center gap-3 cursor-pointer transition-all shadow-md group"
-              >
-                <div className="w-12 h-12 rounded-xl bg-slate-800 overflow-hidden shrink-0 border border-slate-700/60">
-                  <img
-                    src="https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=200&q=80"
-                    alt="Tech Store"
-                    className="w-full h-full object-cover group-hover:scale-110 transition-transform"
-                  />
-                </div>
-                <div className="space-y-0.5 flex-1 min-w-0">
-                  <h4 className="font-bold text-sm text-white group-hover:text-blue-400 transition-colors truncate">Tech Store</h4>
-                  <div className="text-xs text-slate-400 flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                    <span>بغداد</span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1 text-xs font-bold text-amber-400 bg-amber-500/10 px-2 py-1 rounded-lg border border-amber-500/20">
-                  <Star className="w-3.5 h-3.5 fill-amber-400" />
-                  <span>4.8</span>
-                </div>
+                ))}
               </div>
             </div>
-          </div>
+          )}
 
           {/* Section: منتجات مميزة (Featured Products) */}
           <div className="space-y-3">
@@ -1255,7 +1230,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
           <div>
             <h4 className="text-lg font-black text-white mb-4">طلبات الصيانة وتتبع الحالة</h4>
             <div className="space-y-4">
-              {maintenanceTickets.map((ticket) => {
+              {myTickets.map((ticket) => {
                 const isPending = ticket.status === 'pending_owner_approval';
                 const isAwaitingApproval = ticket.status === 'awaiting_approval';
                 const isRejected = ticket.status === 'rejected';
@@ -1455,7 +1430,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
           <p className="text-xs text-slate-400">استعرض كافة فواتير الشراء والصيانة الخاصة بك.</p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {invoices.map((inv) => (
+            {myInvoices.map((inv) => (
               <div key={inv.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
                 <div className="flex justify-between items-start border-b border-slate-800 pb-3">
                   <div>
@@ -1494,7 +1469,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
         <div className="space-y-4">
           <h3 className="text-xl font-black text-white">سجل الضمانات الفعالة</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {warranties.map((war) => (
+            {myWarranties.map((war) => (
               <div key={war.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 relative overflow-hidden">
                 <div className="absolute top-0 left-0 bg-emerald-500 text-slate-950 font-black text-[10px] px-3 py-1 rounded-br-xl">
                   ضمان أصلـي
@@ -1927,11 +1902,11 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
               <ShieldCheck className="w-5 h-5 text-emerald-400" />
               <span>سجل الضمانات الفعالة</span>
             </h4>
-            {warranties.length === 0 ? (
+            {myWarranties.length === 0 ? (
               <p className="text-xs text-slate-500">لا توجد ضمانات سارية حالياً.</p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {warranties.map((war) => (
+                {myWarranties.map((war) => (
                   <div key={war.id} className="bg-slate-950 border border-slate-800 rounded-2xl p-4 relative overflow-hidden">
                     <div className="space-y-1">
                       <h5 className="text-sm font-bold text-white">{war.deviceName}</h5>
@@ -1954,11 +1929,11 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
               <Receipt className="w-5 h-5 text-blue-400" />
               <span>فواتيري الإلكترونية والطباعة</span>
             </h4>
-            {invoices.length === 0 ? (
+            {myInvoices.length === 0 ? (
               <p className="text-xs text-slate-500">لا توجد فواتير صادرة بعد.</p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {invoices.map((inv) => (
+                {myInvoices.map((inv) => (
                   <div key={inv.id} className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-2">
                     <div className="flex justify-between items-center">
                       <span className="text-xs text-blue-400 font-bold">#{inv.invoiceNumber}</span>

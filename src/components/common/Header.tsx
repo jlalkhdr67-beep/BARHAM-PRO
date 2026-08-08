@@ -21,8 +21,9 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { UserRole, AppNotification } from '../../types';
+import { UserRole, AppNotification, Shop } from '../../types';
 import { MockDataService } from '../../services/MockDataService';
+import { subscribeToNotificationsFromFirestore, subscribeToShopsFromFirestore } from '../../services/firebase/firestore';
 import { UserProfileModal } from './UserProfileModal';
 
 interface HeaderProps {
@@ -51,23 +52,62 @@ export const Header: React.FC<HeaderProps> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [ownerShops, setOwnerShops] = useState<Shop[]>([]);
 
-  const refreshNotifications = () => {
-    const allNotifs = MockDataService.getNotifications();
-    const userNotifs = allNotifs.filter((n) => {
+  const isNotificationForCurrentUser = React.useCallback(
+    (n: AppNotification): boolean => {
       if (n.userId === 'all') return true;
       if (n.userId === activeRole) return true;
       if (userProfile && (n.userId === userProfile.uid || n.userId === userProfile.role)) return true;
+      // إشعارات المحل (طلبات الشراء/الصيانة) تصل لصاحب المحل عبر shopId
+      if (userProfile?.role === 'owner' && n.userId) {
+        if (userProfile.shopId && n.userId === userProfile.shopId) return true;
+        if (ownerShops.some((s) => s.id === n.userId || s.ownerId === n.userId)) return true;
+      }
       return false;
-    });
-    setNotifications(userNotifs);
+    },
+    [userProfile, activeRole, ownerShops]
+  );
+
+  const applyNotifications = React.useCallback(
+    (allNotifs: AppNotification[]) => {
+      setNotifications(allNotifs.filter(isNotificationForCurrentUser));
+    },
+    [isNotificationForCurrentUser]
+  );
+
+  const refreshNotifications = () => {
+    applyNotifications(MockDataService.getNotifications());
   };
 
   useEffect(() => {
     refreshNotifications();
+
+    // تحديث فوري للإشعارات من Firestore (لحل مشكلة تأخر وصول الطلبات لصاحب المحل)
+    const unsubNotifs = subscribeToNotificationsFromFirestore((firestoreNotifications) => {
+      const list = firestoreNotifications || [];
+      // مزامنة التخزين المحلي ثم التصفية حسب المستخدم الحالي
+      list.forEach((n) => MockDataService.addNotification(n));
+      applyNotifications(list);
+    });
+
+    // صاحب المحل يحتاج معرّف محله لمطابقة الإشعارات المرسلة إلى shopId
+    let unsubShops: (() => void) | undefined;
+    if (userProfile?.role === 'owner') {
+      unsubShops = subscribeToShopsFromFirestore((firestoreShops) => {
+        const list = firestoreShops || [];
+        setOwnerShops(list);
+      });
+    }
+
     const interval = setInterval(refreshNotifications, 2500);
-    return () => clearInterval(interval);
-  }, [userProfile, activeRole]);
+    return () => {
+      clearInterval(interval);
+      if (unsubShops) unsubShops();
+      unsubNotifs();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userProfile, activeRole, applyNotifications]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
