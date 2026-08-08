@@ -163,37 +163,32 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
     fetchData();
 
     const unsubShops = subscribeToShopsFromFirestore((firestoreShops) => {
-      if (firestoreShops && firestoreShops.length > 0) {
-        setShops(firestoreShops);
-        firestoreShops.forEach((s) => MockDataService.addShop(s));
-      }
+      const list = firestoreShops || [];
+      setShops(list);
+      MockDataService.saveShops(list);
     });
 
     const unsubProducts = subscribeToProductsFromFirestore((firestoreProducts) => {
-      if (firestoreProducts && firestoreProducts.length > 0) {
-        setProducts(firestoreProducts);
-        firestoreProducts.forEach((p) => MockDataService.addProduct(p));
-      }
+      const list = firestoreProducts || [];
+      setProducts(list);
+      MockDataService.saveProducts(list);
     });
 
     const unsubTickets = subscribeToTicketsFromFirestore((firestoreTickets) => {
-      if (firestoreTickets && firestoreTickets.length > 0) {
-        setMaintenanceTickets(firestoreTickets);
-        firestoreTickets.forEach((t) => MockDataService.addTicket(t));
-      }
+      const list = firestoreTickets || [];
+      setMaintenanceTickets(list);
+      MockDataService.saveTickets(list);
     });
 
     const unsubOrders = subscribeToOrdersFromFirestore((firestoreOrders) => {
-      if (firestoreOrders && firestoreOrders.length > 0) {
-        setCustomerOrders(firestoreOrders);
-        firestoreOrders.forEach((o) => MockDataService.addProductOrder(o));
-      }
+      const list = firestoreOrders || [];
+      setCustomerOrders(list);
+      MockDataService.saveProductOrders(list);
     });
 
     const unsubNotifications = subscribeToNotificationsFromFirestore((firestoreNotifications) => {
-      if (firestoreNotifications && firestoreNotifications.length > 0) {
-        setCustomerNotifications(firestoreNotifications);
-      }
+      const list = firestoreNotifications || [];
+      setCustomerNotifications(list);
     });
 
     return () => {
@@ -420,6 +415,27 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
       } catch (err) {
         console.warn('Error saving new ticket to Firestore:', err);
       }
+
+      // Send notification to shop owner
+      const ownerTargetId = selectedShop.ownerId || 'shop_owner_1';
+      const notifObj: AppNotification = {
+        id: `notif_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        userId: ownerTargetId,
+        title: 'طلب صيانة جديد 🔧',
+        message: `وصلك طلب صيانة جديد برقم ${newTicketNumber} لجهاز ${deviceType} من الزبون ${finalCustomerName}.`,
+        type: 'maintenance',
+        category: 'maintenance',
+        createdAt: new Date().toISOString(),
+        read: false,
+      };
+
+      MockDataService.addNotification(notifObj);
+      try {
+        await setNotificationInFirestore(notifObj);
+      } catch (err) {
+        console.warn('Failed to save ticket notification in Firestore:', err);
+      }
+
       setMaintenanceTickets(MockDataService.getTickets());
       setTicketSuccessMsg(`تم تقديم طلب الصيانة بنجاح! رقم التذكرة الخـاص بك هو: ${newTicketNumber}`);
       setTimeout(() => {
@@ -660,99 +676,6 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                 <Tag className="w-4 h-4" />
                 <span>إكسسوارات</span>
               </button>
-            </div>
-          </div>
-
-          {/* Section: المتاجر المميزة (Featured Stores) */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">المتاجر المميزة</h3>
-              <button onClick={() => handleTabChange('home')} className="text-xs font-bold text-blue-500 hover:text-blue-400">
-                عرض الكل
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {/* Store 1 */}
-              <div
-                onClick={() => {
-                  if (shops[0]) onSelectShop(shops[0]);
-                }}
-                className="bg-[#101726] border border-slate-800/80 hover:border-blue-500/50 rounded-2xl p-4 flex items-center gap-3 cursor-pointer transition-all shadow-md group"
-              >
-                <div className="w-12 h-12 rounded-xl bg-slate-800 overflow-hidden shrink-0 border border-slate-700/60">
-                  <img
-                    src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=200&q=80"
-                    alt="Smart Fix"
-                    className="w-full h-full object-cover group-hover:scale-110 transition-transform"
-                  />
-                </div>
-                <div className="space-y-0.5 flex-1 min-w-0">
-                  <h4 className="font-bold text-sm text-white group-hover:text-blue-400 transition-colors truncate">Smart Fix</h4>
-                  <div className="text-xs text-slate-400 flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                    <span>البصرة</span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1 text-xs font-bold text-amber-400 bg-amber-500/10 px-2 py-1 rounded-lg border border-amber-500/20">
-                  <Star className="w-3.5 h-3.5 fill-amber-400" />
-                  <span>4.6</span>
-                </div>
-              </div>
-
-              {/* Store 2 */}
-              <div
-                onClick={() => {
-                  if (shops[1]) onSelectShop(shops[1]);
-                }}
-                className="bg-[#101726] border border-slate-800/80 hover:border-blue-500/50 rounded-2xl p-4 flex items-center gap-3 cursor-pointer transition-all shadow-md group"
-              >
-                <div className="w-12 h-12 rounded-xl bg-slate-800 overflow-hidden shrink-0 border border-slate-700/60">
-                  <img
-                    src="https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=200&q=80"
-                    alt="Mobile House"
-                    className="w-full h-full object-cover group-hover:scale-110 transition-transform"
-                  />
-                </div>
-                <div className="space-y-0.5 flex-1 min-w-0">
-                  <h4 className="font-bold text-sm text-white group-hover:text-blue-400 transition-colors truncate">Mobile House</h4>
-                  <div className="text-xs text-slate-400 flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                    <span>اربيل</span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1 text-xs font-bold text-amber-400 bg-amber-500/10 px-2 py-1 rounded-lg border border-amber-500/20">
-                  <Star className="w-3.5 h-3.5 fill-amber-400" />
-                  <span>4.7</span>
-                </div>
-              </div>
-
-              {/* Store 3 */}
-              <div
-                onClick={() => {
-                  if (shops[2]) onSelectShop(shops[2]);
-                }}
-                className="bg-[#101726] border border-slate-800/80 hover:border-blue-500/50 rounded-2xl p-4 flex items-center gap-3 cursor-pointer transition-all shadow-md group"
-              >
-                <div className="w-12 h-12 rounded-xl bg-slate-800 overflow-hidden shrink-0 border border-slate-700/60">
-                  <img
-                    src="https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=200&q=80"
-                    alt="Tech Store"
-                    className="w-full h-full object-cover group-hover:scale-110 transition-transform"
-                  />
-                </div>
-                <div className="space-y-0.5 flex-1 min-w-0">
-                  <h4 className="font-bold text-sm text-white group-hover:text-blue-400 transition-colors truncate">Tech Store</h4>
-                  <div className="text-xs text-slate-400 flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                    <span>بغداد</span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1 text-xs font-bold text-amber-400 bg-amber-500/10 px-2 py-1 rounded-lg border border-amber-500/20">
-                  <Star className="w-3.5 h-3.5 fill-amber-400" />
-                  <span>4.8</span>
-                </div>
-              </div>
             </div>
           </div>
 

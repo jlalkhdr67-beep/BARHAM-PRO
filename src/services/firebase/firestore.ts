@@ -383,6 +383,15 @@ export async function setNotificationInFirestore(notif: AppNotification): Promis
   }
 }
 
+export async function deleteNotificationFromFirestore(notifId: string): Promise<void> {
+  try {
+    const ref = doc(db, NOTIFICATIONS_COLLECTION, notifId);
+    await deleteDoc(ref);
+  } catch (error) {
+    console.warn('Error deleting notification from Firestore:', error);
+  }
+}
+
 export function subscribeToNotificationsFromFirestore(callback: (notifications: AppNotification[]) => void) {
   try {
     return onSnapshot(collection(db, NOTIFICATIONS_COLLECTION), (snap) => {

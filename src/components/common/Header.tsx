@@ -24,6 +24,11 @@ import { useAuth } from '../../context/AuthContext';
 import { UserRole, AppNotification } from '../../types';
 import { MockDataService } from '../../services/MockDataService';
 import { UserProfileModal } from './UserProfileModal';
+import { 
+  subscribeToNotificationsFromFirestore,
+  setNotificationInFirestore,
+  deleteNotificationFromFirestore
+} from '../../services/firebase';
 
 interface HeaderProps {
   onOpenAuth: () => void;
@@ -52,44 +57,47 @@ export const Header: React.FC<HeaderProps> = ({
 
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
 
-  const refreshNotifications = () => {
-    const allNotifs = MockDataService.getNotifications();
-    const userNotifs = allNotifs.filter((n) => {
-      if (n.userId === 'all') return true;
-      if (n.userId === activeRole) return true;
-      if (userProfile && (n.userId === userProfile.uid || n.userId === userProfile.role)) return true;
-      return false;
-    });
-    setNotifications(userNotifs);
-  };
-
   useEffect(() => {
-    refreshNotifications();
-    const interval = setInterval(refreshNotifications, 2500);
-    return () => clearInterval(interval);
+    const unsub = subscribeToNotificationsFromFirestore((firestoreNotifs) => {
+      const userNotifs = (firestoreNotifs || []).filter((n) => {
+        if (n.userId === 'all') return true;
+        if (n.userId === activeRole) return true;
+        if (userProfile && (n.userId === userProfile.uid || n.userId === userProfile.role)) return true;
+        return false;
+      });
+      // Sort newest first
+      userNotifs.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      setNotifications(userNotifs);
+    });
+
+    return () => unsub();
   }, [userProfile, activeRole]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
-  const handleMarkAllRead = () => {
-    MockDataService.markAllNotificationsAsRead();
-    refreshNotifications();
+  const handleMarkAllRead = async () => {
+    const unread = notifications.filter(n => !n.read);
+    for (const notif of unread) {
+      await setNotificationInFirestore({ ...notif, read: true });
+    }
   };
 
-  const handleClearAll = () => {
-    MockDataService.clearAllNotifications();
-    refreshNotifications();
+  const handleClearAll = async () => {
+    for (const notif of notifications) {
+      await deleteNotificationFromFirestore(notif.id);
+    }
   };
 
-  const handleDeleteNotif = (id: string, e: React.MouseEvent) => {
+  const handleDeleteNotif = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    MockDataService.deleteNotification(id);
-    refreshNotifications();
+    await deleteNotificationFromFirestore(id);
   };
 
-  const handleMarkRead = (id: string) => {
-    MockDataService.markNotificationAsRead(id);
-    refreshNotifications();
+  const handleMarkRead = async (id: string) => {
+    const notif = notifications.find(n => n.id === id);
+    if (notif && !notif.read) {
+      await setNotificationInFirestore({ ...notif, read: true });
+    }
   };
 
   const formatRelativeTime = (isoString: string) => {

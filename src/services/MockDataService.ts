@@ -42,7 +42,7 @@ const STORAGE_KEYS = {
 
 // Storage Version to force reset when system demo data is wiped
 const STORAGE_VERSION_KEY = 'barham_storage_version';
-const CURRENT_VERSION = 'v2026_zero_everything_fresh_v21';
+const CURRENT_VERSION = 'v2026_zero_everything_fresh_v23';
 
 function ensureCleanSystemStorage(): void {
   try {
@@ -416,7 +416,25 @@ export class MockDataService {
   }
 
   static saveProducts(products: Product[]): void {
-    saveCollection(STORAGE_KEYS.PRODUCTS, products);
+    const map = new Map<string, Product>();
+    (products || []).forEach((p) => {
+      if (!p || !p.name) return;
+      const normName = p.name.trim().toLowerCase();
+      const shopKey = p.shopId || 'global';
+      const key = p.id || `${shopKey}_${normName}`;
+
+      const existingKey = Array.from(map.keys()).find((k) => {
+        const item = map.get(k);
+        return item && item.shopId === p.shopId && item.name.trim().toLowerCase() === normName;
+      });
+
+      if (existingKey) {
+        map.set(existingKey, { ...map.get(existingKey), ...p });
+      } else {
+        map.set(key, p);
+      }
+    });
+    saveCollection(STORAGE_KEYS.PRODUCTS, Array.from(map.values()));
   }
 
   static getProductsByShop(shopId: string): Product[] {
@@ -425,9 +443,11 @@ export class MockDataService {
 
   static addProduct(prod: Product): Product {
     const list = this.getProducts();
-    const idx = list.findIndex((p) => p.id === prod.id);
+    const idx = list.findIndex(
+      (p) => p.id === prod.id || (p.shopId === prod.shopId && p.name.trim().toLowerCase() === prod.name.trim().toLowerCase())
+    );
     if (idx >= 0) {
-      list[idx] = { ...list[idx], ...prod };
+      list[idx] = { ...list[idx], ...prod, id: list[idx].id };
     } else {
       list.push(prod);
     }
