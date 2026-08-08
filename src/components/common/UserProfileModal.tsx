@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { X, User, Upload, Check, Camera, CheckCircle2, Clock, AlertCircle } from 'lucide-react';
+import { X, User, Upload, Check, Camera, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { MockDataService } from '../../services/MockDataService';
 import { uploadProductImage } from '../../utils/storageUtils';
-import { ProfileChangeRequest } from '../../types';
+import { setShopInFirestore } from '../../services/firebase';
 
 interface UserProfileModalProps {
   isOpen: boolean;
@@ -21,8 +21,6 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
   const [errorMsg, setErrorMsg] = useState('');
   const [isDragging, setIsDragging] = useState(false);
 
-  const [pendingReq, setPendingReq] = useState<ProfileChangeRequest | null>(null);
-
   useEffect(() => {
     if (isOpen && userProfile) {
       setDisplayName(userProfile.displayName || '');
@@ -31,14 +29,6 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
       );
       setSaveSuccess('');
       setErrorMsg('');
-
-      if (userProfile.role === 'owner') {
-        const requests = MockDataService.getProfileChangeRequests();
-        const found = requests.find((r) => r.userId === userProfile.uid && r.status === 'pending');
-        setPendingReq(found || null);
-      } else {
-        setPendingReq(null);
-      }
     }
   }, [isOpen, userProfile]);
 
@@ -74,40 +64,31 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
     }
 
     try {
-      if (isCustomer || isAdmin) {
-        // Direct instant update for Customer and Admin
-        await updateUserProfile({
-          displayName: displayName.trim(),
-          photoURL,
+      // Direct instant update for all roles (Customer, Owner, Admin)
+      await updateUserProfile({
+        displayName: displayName.trim(),
+        photoURL,
+      });
+
+      // If owner has a shop, also update shop logo and shop details directly
+      if (isOwner && userProfile.shopId) {
+        MockDataService.updateShop(userProfile.shopId, {
+          logo: photoURL,
         });
-        setSaveSuccess('تم تحديث الملف الشخصي بنجاح! ✨');
-        setTimeout(() => {
-          onClose();
-        }, 1200);
-      } else if (isOwner) {
-        // Submit request to Admin for Owner
-        if (pendingReq) {
-          setErrorMsg('لديك طلب سابق قيد المراجعة حالياً من المالك.');
-          return;
+        const targetShop = MockDataService.getShops().find((s) => s.id === userProfile.shopId);
+        if (targetShop) {
+          try {
+            await setShopInFirestore(targetShop);
+          } catch (err) {
+            console.warn('Failed to sync updated shop to Firestore:', err);
+          }
         }
-
-        MockDataService.addProfileChangeRequest({
-          userId: userProfile.uid,
-          userName: userProfile.displayName,
-          userEmail: userProfile.email,
-          shopId: userProfile.shopId,
-          requestedDisplayName: displayName.trim(),
-          requestedPhotoURL: photoURL,
-          currentDisplayName: userProfile.displayName,
-          currentPhotoURL: userProfile.photoURL,
-        });
-
-        const newRequests = MockDataService.getProfileChangeRequests();
-        const created = newRequests.find((r) => r.userId === userProfile.uid && r.status === 'pending');
-        setPendingReq(created || null);
-
-        setSaveSuccess('تم إرسال طلب تغيير الاسم والصورة لمالك المنصة بنجاح! سيتم الاعتماد عند الموافقة لمرة واحدة.');
       }
+
+      setSaveSuccess('تم تحديث الملف الشخصي والصورة بنجاح! ✨');
+      setTimeout(() => {
+        onClose();
+      }, 1200);
     } catch (err) {
       console.error(err);
       setErrorMsg('حدث خطأ أثناء حفظ البيانات، يرجى المحاولة لاحقاً.');
@@ -132,11 +113,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
           <div>
             <h3 className="text-lg font-black text-white">تعديل الملف الشخصي والصورة</h3>
             <p className="text-xs text-slate-400">
-              {isCustomer
-                ? 'يمكنك تغيير اسمك وصورتك الشخصية بحرية في أي وقت'
-                : isOwner
-                ? 'أصحاب المحلات يقدمون طلب موافقة للمالك للتعديل لمرة واحدة'
-                : 'إدارة وتحديث البيانات الشخصية'}
+              يمكنك تغيير اسمك وصورتك الشخصية مباشرة وبدون الحاجة لموافقة
             </p>
           </div>
         </div>
@@ -153,29 +130,6 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
           <div className="p-3 bg-red-500/10 border border-red-500/30 text-red-400 text-xs rounded-2xl font-bold flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
-          </div>
-        )}
-
-        {/* Owner Pending Request Warning Banner */}
-        {isOwner && pendingReq && (
-          <div className="p-4 bg-amber-500/10 border border-amber-500/30 rounded-2xl space-y-2 text-xs text-amber-300">
-            <div className="flex items-center gap-2 font-black text-amber-400 text-sm">
-              <Clock className="w-4 h-4 animate-pulse" />
-              <span>طلب التغيير قيد المراجعة لدى مالك المنصة</span>
-            </div>
-            <p className="text-slate-300">
-              لقد قمت بتقديم طلب سابق لتحديث بياناتك وهو الآن بانتظار موافقة الآدمن.
-            </p>
-            <div className="bg-slate-950/60 p-3 rounded-xl border border-amber-500/20 grid grid-cols-2 gap-2 text-[11px] text-slate-300 mt-2">
-              <div>
-                <span className="text-slate-500 block">الاسم المطلوب:</span>
-                <span className="font-bold text-amber-300">{pendingReq.requestedDisplayName}</span>
-              </div>
-              <div>
-                <span className="text-slate-500 block">تاريخ الطلب:</span>
-                <span>{new Date(pendingReq.createdAt).toLocaleDateString('ar-IQ')}</span>
-              </div>
-            </div>
           </div>
         )}
 
@@ -224,7 +178,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                 <input
                   type="file"
                   accept="image/*"
-                  disabled={uploadingImg || (isOwner && !!pendingReq)}
+                  disabled={uploadingImg}
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
@@ -249,7 +203,6 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                 <button
                   key={idx}
                   type="button"
-                  disabled={isOwner && !!pendingReq}
                   onClick={() => setPhotoURL(url)}
                   className={`h-12 rounded-xl overflow-hidden border-2 transition-all relative ${
                     photoURL === url ? 'border-blue-500 scale-105 shadow-lg shadow-blue-500/20' : 'border-slate-800 hover:border-slate-700 opacity-70 hover:opacity-100'
@@ -271,7 +224,6 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
             <label className="block text-slate-300 font-bold mb-1.5">أو ضع رابط صورة مباشرة (اختياري)</label>
             <input
               type="url"
-              disabled={isOwner && !!pendingReq}
               placeholder="https://example.com/photo.jpg"
               value={photoURL}
               onChange={(e) => setPhotoURL(e.target.value)}
@@ -285,7 +237,6 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
             <input
               type="text"
               required
-              disabled={isOwner && !!pendingReq}
               placeholder="أدخل الاسم الكامل"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
@@ -303,21 +254,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
           <div className="flex items-center gap-3 pt-2">
             <button
               type="submit"
-              disabled={uploadingImg || (isOwner && !!pendingReq)}
-              className={`flex-1 font-bold py-3.5 rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 ${
-                isOwner && !!pendingReq
-                  ? 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/50'
-                  : 'bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white shadow-blue-600/20 active:scale-95'
-              }`}
+              disabled={uploadingImg}
+              className="flex-1 font-bold py-3.5 rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white shadow-blue-600/20 active:scale-95"
             >
               <Check className="w-4 h-4" />
-              <span>
-                {isCustomer || isAdmin
-                  ? 'حفظ وتحديث الملف الشخصي'
-                  : pendingReq
-                  ? 'طلب التغيير قيد المراجعة'
-                  : 'إرسال طلب التعديل للمالك'}
-              </span>
+              <span>حفظ وتحديث الملف الشخصي</span>
             </button>
             <button
               type="button"

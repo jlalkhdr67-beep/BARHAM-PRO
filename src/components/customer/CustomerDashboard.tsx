@@ -30,11 +30,27 @@ import {
   BookmarkCheck,
   Calendar,
   DollarSign,
-  XCircle
+  XCircle,
+  Monitor,
+  Zap,
+  Headphones,
+  Home,
+  ShoppingCart,
+  User
 } from 'lucide-react';
 import { MockDataService } from '../../services/MockDataService';
 import { useAuth } from '../../context/AuthContext';
+import { UserProfileModal } from '../common/UserProfileModal';
 import { Shop, Product, MaintenanceTicket, Invoice, Warranty, Offer, ProductOrder, ProductOrderStatus, AppNotification } from '../../types';
+import {
+  subscribeToShopsFromFirestore,
+  subscribeToProductsFromFirestore,
+  subscribeToTicketsFromFirestore,
+  subscribeToOrdersFromFirestore,
+  subscribeToNotificationsFromFirestore,
+  setTicketInFirestore,
+  setNotificationInFirestore
+} from '../../services/firebase/firestore';
 import { formatIQD } from '../../utils/pdfGenerator';
 import { printInvoicePDF } from '../../utils/pdfGenerator';
 import { uploadProductImage } from '../../utils/storageUtils';
@@ -43,8 +59,11 @@ import { ProductDetailModal } from '../shops/ProductDetailModal';
 
 interface CustomerDashboardProps {
   onSelectShop: (shop: Shop) => void;
-  onAddToCart: (product: Product) => void;
-  searchQuery: string;
+  onAddToCart: (product: Product, quantity?: number) => void;
+  onOpenCart?: () => void;
+  cartCount?: number;
+  searchQuery?: string;
+  setSearchQuery?: (query: string) => void;
   activeTab?: string;
   setActiveTab?: (tab: string) => void;
 }
@@ -52,12 +71,20 @@ interface CustomerDashboardProps {
 export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   onSelectShop,
   onAddToCart,
-  searchQuery,
+  onOpenCart,
+  cartCount = 0,
+  searchQuery: externalSearchQuery,
+  setSearchQuery: externalSetSearchQuery,
   activeTab: externalActiveTab,
   setActiveTab: externalSetActiveTab,
 }) => {
   const { userProfile } = useAuth();
   const [localActiveTab, setLocalActiveTab] = useState<'home' | 'marketplace' | 'maintenance' | 'invoices' | 'warranties' | 'offers' | 'favorites' | 'orders' | 'notifications'>('home');
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [internalSearchQuery, setInternalSearchQuery] = useState<string>('');
+
+  const searchQuery = externalSearchQuery !== undefined ? externalSearchQuery : internalSearchQuery;
+  const setSearchQuery = externalSetSearchQuery || setInternalSearchQuery;
 
   const activeTab = useMemo(() => {
     if (!externalActiveTab) return localActiveTab;
@@ -95,6 +122,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
   const [customerNotifications, setCustomerNotifications] = useState<AppNotification[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedProductForModal, setSelectedProductForModal] = useState<Product | null>(null);
+  const [showProfileModal, setShowProfileModal] = useState(false);
 
   // New Maintenance Ticket Form Modal State
   const [showNewTicketModal, setShowNewTicketModal] = useState(false);
@@ -133,6 +161,48 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
 
   useEffect(() => {
     fetchData();
+
+    const unsubShops = subscribeToShopsFromFirestore((firestoreShops) => {
+      if (firestoreShops && firestoreShops.length > 0) {
+        setShops(firestoreShops);
+        firestoreShops.forEach((s) => MockDataService.addShop(s));
+      }
+    });
+
+    const unsubProducts = subscribeToProductsFromFirestore((firestoreProducts) => {
+      if (firestoreProducts && firestoreProducts.length > 0) {
+        setProducts(firestoreProducts);
+        firestoreProducts.forEach((p) => MockDataService.addProduct(p));
+      }
+    });
+
+    const unsubTickets = subscribeToTicketsFromFirestore((firestoreTickets) => {
+      if (firestoreTickets && firestoreTickets.length > 0) {
+        setMaintenanceTickets(firestoreTickets);
+        firestoreTickets.forEach((t) => MockDataService.addTicket(t));
+      }
+    });
+
+    const unsubOrders = subscribeToOrdersFromFirestore((firestoreOrders) => {
+      if (firestoreOrders && firestoreOrders.length > 0) {
+        setCustomerOrders(firestoreOrders);
+        firestoreOrders.forEach((o) => MockDataService.addProductOrder(o));
+      }
+    });
+
+    const unsubNotifications = subscribeToNotificationsFromFirestore((firestoreNotifications) => {
+      if (firestoreNotifications && firestoreNotifications.length > 0) {
+        setCustomerNotifications(firestoreNotifications);
+      }
+    });
+
+    return () => {
+      unsubShops();
+      unsubProducts();
+      unsubTickets();
+      unsubOrders();
+      unsubNotifications();
+    };
   }, [userProfile]);
 
   const fetchData = async () => {
@@ -183,7 +253,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
     setCustomerNotifications(MockDataService.getNotifications());
   };
 
-  const handleCustomerApproveQuote = (ticket: MaintenanceTicket) => {
+  const handleCustomerApproveQuote = async (ticket: MaintenanceTicket) => {
     const updatedStages = (ticket.stages || []).map((stg) => {
       if (stg.status === 'pending_owner_approval' || stg.status === 'awaiting_approval' || stg.status === 'inspecting') {
         return { ...stg, completed: true, date: 'الآن' };
@@ -198,48 +268,88 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
       stages: updatedStages,
     };
 
+    const fullUpdatedTicket: MaintenanceTicket = {
+      ...ticket,
+      ...updatedTicket,
+    };
+
     MockDataService.updateTicket(ticket.id, updatedTicket);
+    try {
+      await setTicketInFirestore(fullUpdatedTicket);
+    } catch (err) {
+      console.warn('Error saving approved ticket to Firestore:', err);
+    }
+
     setMaintenanceTickets(MockDataService.getTickets());
     if (foundTicket?.id === ticket.id) {
-      setFoundTicket({ ...foundTicket, ...updatedTicket } as MaintenanceTicket);
+      setFoundTicket(fullUpdatedTicket);
     }
 
     // Send notification to shop owner
-    MockDataService.addNotification({
+    const newNotif: AppNotification = {
+      id: `notif_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       userId: ticket.shopId || 'owner_demo',
       title: 'تمت موافقة الزبون على السعر 👍',
       message: `وافق الزبون (${ticket.customerName}) على تكلفة صيانة الجهاز (${ticket.deviceType}) بمبلغ ${formatIQD(ticket.estimatedCostIQD)} د.ع. يمكن البدء بالإصلاح الآن.`,
       type: 'maintenance',
       category: 'maintenance',
-      read: false
-    });
+      read: false,
+      createdAt: new Date().toISOString(),
+    };
+
+    MockDataService.addNotification(newNotif);
+    try {
+      await setNotificationInFirestore(newNotif);
+    } catch (err) {
+      console.warn('Error saving notification to Firestore:', err);
+    }
 
     setToastMsg('تمت الموافقة على التكلفة بنجاح! بدأ العمل على جهازك الآن وظهرت مراحل الصيانة.');
     setTimeout(() => setToastMsg(''), 3500);
   };
 
-  const handleCustomerRejectQuote = (ticket: MaintenanceTicket) => {
+  const handleCustomerRejectQuote = async (ticket: MaintenanceTicket) => {
     const updatedTicket: Partial<MaintenanceTicket> = {
       status: 'rejected',
       rejectionReason: 'اعتذر الزبون عن قبول عرض التكلفة والخدمات.',
       updatedAt: new Date().toISOString(),
     };
 
+    const fullUpdatedTicket: MaintenanceTicket = {
+      ...ticket,
+      ...updatedTicket,
+    };
+
     MockDataService.updateTicket(ticket.id, updatedTicket);
+    try {
+      await setTicketInFirestore(fullUpdatedTicket);
+    } catch (err) {
+      console.warn('Error saving rejected ticket to Firestore:', err);
+    }
+
     setMaintenanceTickets(MockDataService.getTickets());
     if (foundTicket?.id === ticket.id) {
-      setFoundTicket({ ...foundTicket, ...updatedTicket } as MaintenanceTicket);
+      setFoundTicket(fullUpdatedTicket);
     }
 
     // Send notification to shop owner
-    MockDataService.addNotification({
+    const newNotif: AppNotification = {
+      id: `notif_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       userId: ticket.shopId || 'owner_demo',
       title: 'اعتذار الزبون عن عرض التكلفة ❌',
       message: `اعتذر الزبون (${ticket.customerName}) عن قبول تكلفة الصيانة للجهاز (${ticket.deviceType}).`,
       type: 'maintenance',
       category: 'maintenance',
-      read: false
-    });
+      read: false,
+      createdAt: new Date().toISOString(),
+    };
+
+    MockDataService.addNotification(newNotif);
+    try {
+      await setNotificationInFirestore(newNotif);
+    } catch (err) {
+      console.warn('Error saving notification to Firestore:', err);
+    }
 
     setToastMsg('تم رفض عرض السعر وإلغاء طلب الصيانة.');
     setTimeout(() => setToastMsg(''), 3500);
@@ -305,6 +415,11 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
       };
 
       MockDataService.addTicket(newTicket);
+      try {
+        await setTicketInFirestore(newTicket);
+      } catch (err) {
+        console.warn('Error saving new ticket to Firestore:', err);
+      }
       setMaintenanceTickets(MockDataService.getTickets());
       setTicketSuccessMsg(`تم تقديم طلب الصيانة بنجاح! رقم التذكرة الخـاص بك هو: ${newTicketNumber}`);
       setTimeout(() => {
@@ -461,55 +576,193 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
         </div>
       </div>
 
-      {/* Service Cards Grid / Navigation Tabs */}
-      <div className="flex overflow-x-auto gap-3 pb-2 scrollbar-none border-b border-slate-800">
-        {[
-          { id: 'home', label: 'المحلات المعتمدة', icon: <Store className="w-4 h-4" /> },
-          { id: 'marketplace', label: 'المتجر الإلكتروني', icon: <ShoppingBag className="w-4 h-4" /> },
-          { id: 'orders', label: 'طلبات الشراء', icon: <ShoppingBag className="w-4 h-4 text-emerald-400" />, badgeCount: myOrders.length },
-          { id: 'notifications', label: 'الإشعارات', icon: <Bell className="w-4 h-4 text-amber-400" />, badgeCount: unreadNotificationsCount, isWarning: true },
-          { id: 'maintenance', label: 'تتبع الصيانة', icon: <Wrench className="w-4 h-4" /> },
-          { id: 'invoices', label: 'فواتيري والطباعة', icon: <Receipt className="w-4 h-4" /> },
-          { id: 'warranties', label: 'سجل الضمان', icon: <ShieldCheck className="w-4 h-4" /> },
-          { id: 'offers', label: 'العروض والتخفيضات', icon: <Tag className="w-4 h-4" /> },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => handleTabChange(tab.id as any)}
-            className={`px-4 py-2.5 rounded-xl font-bold text-xs whitespace-nowrap transition-all flex items-center gap-2 relative ${
-              activeTab === tab.id
-                ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/25'
-                : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
-            }`}
-          >
-            {tab.icon}
-            <span>{tab.label}</span>
-            {tab.badgeCount !== undefined && tab.badgeCount > 0 && (
-              <span className={`px-1.5 py-0.5 text-[10px] rounded-full font-black min-w-[18px] text-center ${
-                tab.isWarning
-                  ? 'bg-red-500 text-white animate-pulse'
-                  : 'bg-slate-800 text-emerald-400 border border-slate-700'
-              }`}>
-                {tab.badgeCount}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-
-      {/* TAB 1: HOME & NEARBY SHOPS */}
+      {/* TAB 1: HOME & NEARBY SHOPS MATCHING SCREEN 3 */}
       {activeTab === 'home' && (
-        <div className="space-y-8">
-          {/* Section: Nearby Approved Shops */}
-          <div id="shops-section">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="text-xl font-black text-white">المحلات المعتمدة القريبة منك</h3>
-                <p className="text-xs text-slate-400">أفضل مراكز الصيانة والمحلات الموثوقة في العراق</p>
+        <div className="space-y-6">
+          {/* Search Bar */}
+          <div className="relative">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="ابحث عن منتجات أو متاجر..."
+              className="w-full bg-[#101726] border border-slate-800/80 focus:border-blue-500 rounded-2xl py-3.5 pr-11 pl-4 text-sm text-slate-100 placeholder-slate-500 shadow-md transition-all outline-none"
+            />
+            <Search className="w-5 h-5 text-slate-400 absolute right-4 top-3.5" />
+          </div>
+
+          {/* Section: التصنيفات (Categories) */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">التصنيفات</h3>
+              <button onClick={() => handleTabChange('marketplace')} className="text-xs font-bold text-blue-500 hover:text-blue-400">
+                عرض الكل
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3 overflow-x-auto pb-1 scrollbar-none">
+              <button
+                onClick={() => setSelectedCategory('all')}
+                className={`px-4 py-2.5 rounded-2xl font-bold text-xs whitespace-nowrap flex items-center gap-2 transition-all ${
+                  selectedCategory === 'all'
+                    ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/25'
+                    : 'bg-[#101726] text-slate-300 border border-slate-800/80 hover:border-slate-700'
+                }`}
+              >
+                <Smartphone className="w-4 h-4" />
+                <span>هواتف</span>
+              </button>
+
+              <button
+                onClick={() => setSelectedCategory('screens')}
+                className={`px-4 py-2.5 rounded-2xl font-bold text-xs whitespace-nowrap flex items-center gap-2 transition-all ${
+                  selectedCategory === 'screens'
+                    ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/25'
+                    : 'bg-[#101726] text-slate-300 border border-slate-800/80 hover:border-slate-700'
+                }`}
+              >
+                <Monitor className="w-4 h-4" />
+                <span>شاشات</span>
+              </button>
+
+              <button
+                onClick={() => setSelectedCategory('chargers')}
+                className={`px-4 py-2.5 rounded-2xl font-bold text-xs whitespace-nowrap flex items-center gap-2 transition-all ${
+                  selectedCategory === 'chargers'
+                    ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/25'
+                    : 'bg-[#101726] text-slate-300 border border-slate-800/80 hover:border-slate-700'
+                }`}
+              >
+                <Zap className="w-4 h-4" />
+                <span>شواحن</span>
+              </button>
+
+              <button
+                onClick={() => setSelectedCategory('headphones')}
+                className={`px-4 py-2.5 rounded-2xl font-bold text-xs whitespace-nowrap flex items-center gap-2 transition-all ${
+                  selectedCategory === 'headphones'
+                    ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/25'
+                    : 'bg-[#101726] text-slate-300 border border-slate-800/80 hover:border-slate-700'
+                }`}
+              >
+                <Headphones className="w-4 h-4" />
+                <span>سماعات</span>
+              </button>
+
+              <button
+                onClick={() => setSelectedCategory('accessories')}
+                className={`px-4 py-2.5 rounded-2xl font-bold text-xs whitespace-nowrap flex items-center gap-2 transition-all ${
+                  selectedCategory === 'accessories'
+                    ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/25'
+                    : 'bg-[#101726] text-slate-300 border border-slate-800/80 hover:border-slate-700'
+                }`}
+              >
+                <Tag className="w-4 h-4" />
+                <span>إكسسوارات</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Section: المتاجر المميزة (Featured Stores) */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">المتاجر المميزة</h3>
+              <button onClick={() => handleTabChange('home')} className="text-xs font-bold text-blue-500 hover:text-blue-400">
+                عرض الكل
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {/* Store 1 */}
+              <div
+                onClick={() => {
+                  if (shops[0]) onSelectShop(shops[0]);
+                }}
+                className="bg-[#101726] border border-slate-800/80 hover:border-blue-500/50 rounded-2xl p-4 flex items-center gap-3 cursor-pointer transition-all shadow-md group"
+              >
+                <div className="w-12 h-12 rounded-xl bg-slate-800 overflow-hidden shrink-0 border border-slate-700/60">
+                  <img
+                    src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=200&q=80"
+                    alt="Smart Fix"
+                    className="w-full h-full object-cover group-hover:scale-110 transition-transform"
+                  />
+                </div>
+                <div className="space-y-0.5 flex-1 min-w-0">
+                  <h4 className="font-bold text-sm text-white group-hover:text-blue-400 transition-colors truncate">Smart Fix</h4>
+                  <div className="text-xs text-slate-400 flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                    <span>البصرة</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 text-xs font-bold text-amber-400 bg-amber-500/10 px-2 py-1 rounded-lg border border-amber-500/20">
+                  <Star className="w-3.5 h-3.5 fill-amber-400" />
+                  <span>4.6</span>
+                </div>
               </div>
-              <span className="text-xs text-blue-400 font-bold flex items-center gap-1">
-                <span>إجمالي المحلات: ({shops.length})</span>
-              </span>
+
+              {/* Store 2 */}
+              <div
+                onClick={() => {
+                  if (shops[1]) onSelectShop(shops[1]);
+                }}
+                className="bg-[#101726] border border-slate-800/80 hover:border-blue-500/50 rounded-2xl p-4 flex items-center gap-3 cursor-pointer transition-all shadow-md group"
+              >
+                <div className="w-12 h-12 rounded-xl bg-slate-800 overflow-hidden shrink-0 border border-slate-700/60">
+                  <img
+                    src="https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=200&q=80"
+                    alt="Mobile House"
+                    className="w-full h-full object-cover group-hover:scale-110 transition-transform"
+                  />
+                </div>
+                <div className="space-y-0.5 flex-1 min-w-0">
+                  <h4 className="font-bold text-sm text-white group-hover:text-blue-400 transition-colors truncate">Mobile House</h4>
+                  <div className="text-xs text-slate-400 flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                    <span>اربيل</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 text-xs font-bold text-amber-400 bg-amber-500/10 px-2 py-1 rounded-lg border border-amber-500/20">
+                  <Star className="w-3.5 h-3.5 fill-amber-400" />
+                  <span>4.7</span>
+                </div>
+              </div>
+
+              {/* Store 3 */}
+              <div
+                onClick={() => {
+                  if (shops[2]) onSelectShop(shops[2]);
+                }}
+                className="bg-[#101726] border border-slate-800/80 hover:border-blue-500/50 rounded-2xl p-4 flex items-center gap-3 cursor-pointer transition-all shadow-md group"
+              >
+                <div className="w-12 h-12 rounded-xl bg-slate-800 overflow-hidden shrink-0 border border-slate-700/60">
+                  <img
+                    src="https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=200&q=80"
+                    alt="Tech Store"
+                    className="w-full h-full object-cover group-hover:scale-110 transition-transform"
+                  />
+                </div>
+                <div className="space-y-0.5 flex-1 min-w-0">
+                  <h4 className="font-bold text-sm text-white group-hover:text-blue-400 transition-colors truncate">Tech Store</h4>
+                  <div className="text-xs text-slate-400 flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                    <span>بغداد</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 text-xs font-bold text-amber-400 bg-amber-500/10 px-2 py-1 rounded-lg border border-amber-500/20">
+                  <Star className="w-3.5 h-3.5 fill-amber-400" />
+                  <span>4.8</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Section: منتجات مميزة (Featured Products) */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">منتجات مميزة</h3>
+              <button onClick={() => handleTabChange('marketplace')} className="text-xs font-bold text-blue-500 hover:text-blue-400">
+                عرض الكل
+              </button>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -1329,12 +1582,12 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             <div className="grid grid-cols-1 gap-4">
               {myOrders.map((order) => {
                 const statusInfo = {
-                  pending: { label: 'بانتظار الموافقة', color: 'bg-amber-500/10 text-amber-500 border-amber-500/20' },
-                  approved: { label: 'تمت الموافقة', color: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' },
-                  preparing: { label: 'قيد التجهيز', color: 'bg-indigo-500/10 text-indigo-500 border-indigo-500/20' },
-                  shipped: { label: 'تم الشحن', color: 'bg-blue-500/10 text-blue-500 border-blue-500/20' },
-                  delivered: { label: 'تم التسليم بنجاح', color: 'bg-teal-500/10 text-teal-500 border-teal-500/20' },
-                  rejected: { label: 'طلب مرفوض', color: 'bg-red-500/10 text-red-500 border-red-500/20' }
+                  pending: { label: 'بانتظار موافقة المحل', color: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
+                  approved: { label: 'تمت الموافقة من قبل المحل', color: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40' },
+                  preparing: { label: 'قيد التجهيز والتعبئة', color: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40' },
+                  shipped: { label: 'تم الشحن للتوصيل', color: 'bg-blue-500/20 text-blue-300 border-blue-500/40' },
+                  delivered: { label: 'تم التسليم بنجاح', color: 'bg-teal-500/20 text-teal-300 border-teal-500/40' },
+                  rejected: { label: 'تم الرفض من قبل المحل', color: 'bg-red-500/20 text-red-400 border-red-500/40' }
                 }[order.status];
 
                 // Stepper progress state
@@ -1613,6 +1866,117 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
         </div>
       )}
 
+      {/* TAB: CUSTOMER ACCOUNT PROFILE */}
+      {activeTab === 'account' && (
+        <div className="space-y-6">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-slate-800">
+              <div className="flex items-center gap-4">
+                <div className="w-16 h-16 rounded-2xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400 font-bold text-2xl overflow-hidden shrink-0">
+                  {userProfile?.photoURL ? (
+                    <img src={userProfile.photoURL} alt={userProfile.displayName} className="w-full h-full object-cover" />
+                  ) : (
+                    userProfile?.displayName?.charAt(0) || 'Z'
+                  )}
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold px-2.5 py-0.5 rounded-full">
+                      حساب زبون معتمد
+                    </span>
+                  </div>
+                  <h3 className="text-xl font-black text-white mt-1">
+                    {userProfile?.displayName || 'زبون التطبيق'}
+                  </h3>
+                  <p className="text-xs text-slate-400">{userProfile?.email || 'لا يوجد بريد إلكتروني'}</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setShowProfileModal(true)}
+                  className="bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-lg transition-all flex items-center gap-2"
+                >
+                  <User className="w-4 h-4" />
+                  <span>تعديل الاسم والصورة</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-6">
+              <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-1">
+                <span className="text-[11px] text-slate-400 block font-semibold">رقم الهاتف المسجل</span>
+                <span className="text-sm font-bold text-white font-mono">{userProfile?.phoneNumber || 'غير محدد'}</span>
+              </div>
+              <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-1">
+                <span className="text-[11px] text-slate-400 block font-semibold">تاريخ الانضمام</span>
+                <span className="text-sm font-bold text-white">
+                  {userProfile?.createdAt ? new Date(userProfile.createdAt).toLocaleDateString('ar-IQ') : 'اليوم'}
+                </span>
+              </div>
+              <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-1">
+                <span className="text-[11px] text-slate-400 block font-semibold">حالة الحساب</span>
+                <span className="text-sm font-bold text-emerald-400">نشط ومفعّل ✓</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Customer Active Warranties */}
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-xl space-y-4">
+            <h4 className="text-lg font-black text-white flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-emerald-400" />
+              <span>سجل الضمانات الفعالة</span>
+            </h4>
+            {warranties.length === 0 ? (
+              <p className="text-xs text-slate-500">لا توجد ضمانات سارية حالياً.</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {warranties.map((war) => (
+                  <div key={war.id} className="bg-slate-950 border border-slate-800 rounded-2xl p-4 relative overflow-hidden">
+                    <div className="space-y-1">
+                      <h5 className="text-sm font-bold text-white">{war.deviceName}</h5>
+                      <p className="text-xs text-slate-400">الرقم التسلسلي: <span className="font-mono text-slate-200">{war.serialNumber}</span></p>
+                      <p className="text-xs text-blue-400 font-semibold">{war.shopName}</p>
+                      <div className="pt-2 mt-2 border-t border-slate-800/80 flex justify-between items-center text-xs">
+                        <span className="text-emerald-400 font-bold">متبقي {war.daysRemaining} يوماً</span>
+                        <span className="text-slate-500">ينتهي: {war.endDate}</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Customer Invoices */}
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-xl space-y-4">
+            <h4 className="text-lg font-black text-white flex items-center gap-2">
+              <Receipt className="w-5 h-5 text-blue-400" />
+              <span>فواتيري الإلكترونية والطباعة</span>
+            </h4>
+            {invoices.length === 0 ? (
+              <p className="text-xs text-slate-500">لا توجد فواتير صادرة بعد.</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {invoices.map((inv) => (
+                  <div key={inv.id} className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-2">
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs text-blue-400 font-bold">#{inv.invoiceNumber}</span>
+                      <span className="text-xs text-emerald-400 font-bold">{formatIQD(inv.totalIQD)}</span>
+                    </div>
+                    <div className="text-xs text-white font-bold">{inv.shopName}</div>
+                    <div className="text-[10px] text-slate-500">{new Date(inv.createdAt).toLocaleDateString('ar-IQ')}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* User Profile Modal */}
+      <UserProfileModal isOpen={showProfileModal} onClose={() => setShowProfileModal(false)} />
+
       {/* New Maintenance Request Modal */}
       {showNewTicketModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -1809,6 +2173,59 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
           userProfile={userProfile}
         />
       )}
+
+      {/* Fixed Bottom Navigation Bar for Customer Dashboard */}
+      <div className="fixed bottom-0 left-0 right-0 z-40 bg-[#0a0f1d]/95 backdrop-blur-lg border-t border-slate-800/80 px-3 py-2 flex items-center justify-around text-xs">
+        <button
+          onClick={() => handleTabChange('home')}
+          className={`flex flex-col items-center gap-1 transition-colors ${activeTab === 'home' || activeTab === 'marketplace' ? 'text-blue-500 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+        >
+          <Home className="w-5 h-5" />
+          <span className="text-[11px]">الرئيسية</span>
+        </button>
+
+        <button
+          onClick={() => handleTabChange('orders')}
+          className={`flex flex-col items-center gap-1 transition-colors ${activeTab === 'orders' ? 'text-blue-500 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+        >
+          <ShoppingBag className="w-5 h-5" />
+          <span className="text-[11px]">طلباتي</span>
+        </button>
+
+        <button
+          onClick={onOpenCart}
+          className="flex flex-col items-center gap-1 relative text-slate-400 hover:text-slate-200 transition-colors"
+        >
+          <ShoppingCart className="w-5 h-5 text-blue-400" />
+          {cartCount > 0 && (
+            <span className="absolute -top-1 right-2 bg-blue-600 text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
+              {cartCount}
+            </span>
+          )}
+          <span className="text-[11px]">السلة</span>
+        </button>
+
+        <button
+          onClick={() => handleTabChange('notifications')}
+          className={`flex flex-col items-center gap-1 relative transition-colors ${activeTab === 'notifications' ? 'text-blue-500 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+        >
+          <Bell className="w-5 h-5" />
+          {unreadNotificationsCount > 0 && (
+            <span className="absolute -top-1 right-2 bg-red-500 text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
+              {unreadNotificationsCount}
+            </span>
+          )}
+          <span className="text-[11px]">الإشعارات</span>
+        </button>
+
+        <button
+          onClick={() => handleTabChange('account')}
+          className={`flex flex-col items-center gap-1 transition-colors ${activeTab === 'account' ? 'text-blue-500 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+        >
+          <User className="w-5 h-5" />
+          <span className="text-[11px]">حسابي</span>
+        </button>
+      </div>
     </div>
   );
 };

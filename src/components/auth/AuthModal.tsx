@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useAuth, MockConfirmationResult } from '../../context/AuthContext';
 import { UserRole } from '../../types';
+import { IRAQI_GOVERNORATES } from '../../utils/governorates';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -237,16 +238,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialMo
         </button>
 
         {/* Top Header & Logo */}
-        <div className="text-center mb-5">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-600 to-cyan-500 mx-auto flex items-center justify-center text-white mb-3 shadow-xl shadow-blue-500/20 font-black">
-            <Store className="w-7 h-7" />
+        <div className="text-center mb-6">
+          <div className="w-16 h-16 rounded-2xl bg-blue-600 flex items-center justify-center text-white mx-auto mb-3 shadow-lg shadow-blue-600/30">
+            <Store className="w-8 h-8 text-white" />
           </div>
-          <h3 className="text-2xl font-black text-white tracking-wide">Barham Pro</h3>
-          <p className="text-xs text-blue-400 font-bold mt-1">
-            {mode === 'login' && 'أهلاً بعودتك'}
-            {mode === 'register' && 'إنشاء حساب جديد في المنصة'}
-            {mode === 'phone' && 'تسجيل الدخول برقم الهاتف OTP'}
-            {mode === 'forgot' && 'استعادة كلمة المرور'}
+          <h3 className="text-2xl font-extrabold text-white tracking-wide">
+            Barham <span className="text-blue-500">Pro</span>
+          </h3>
+          <p className="text-xs text-slate-400 font-bold mt-1.5">
+            منصة صيانة الهواتف والمحلات الأولى في العراق
           </p>
         </div>
 
@@ -562,22 +562,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialMo
                   </div>
 
                   <div>
-                    <label className="block text-xs text-slate-300 mb-1 font-bold">المدينة</label>
+                    <label className="block text-xs text-slate-300 mb-1 font-bold">المحافظة</label>
                     <select
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
                       className="w-full bg-slate-950 border border-slate-800 rounded-2xl p-3 text-xs text-white focus:outline-none focus:border-purple-500"
                     >
-                      <option value="بغداد">بغداد</option>
-                      <option value="أربيل">أربيل</option>
-                      <option value="البصرة">البصرة</option>
-                      <option value="النجف الأشرف">النجف الأشرف</option>
-                      <option value="كربلاء المقدسة">كربلاء المقدسة</option>
-                      <option value="الموصل">الموصل</option>
-                      <option value="كركوك">كركوك</option>
-                      <option value="السليمانية">السليمانية</option>
-                      <option value="بابل">بابل</option>
-                      <option value="الكوت">الكوت</option>
+                      {IRAQI_GOVERNORATES.map((gov) => (
+                        <option key={gov} value={gov}>
+                          {gov}
+                        </option>
+                      ))}
                     </select>
                   </div>
 

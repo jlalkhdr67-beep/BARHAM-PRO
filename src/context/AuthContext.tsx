@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useRef } from 'r
 import { UserProfile, UserRole, Shop } from '../types';
 import {
   auth,
+  db,
   subscribeAuthState,
   loginWithFirebase,
   registerWithFirebase,
@@ -16,6 +17,7 @@ import {
 } from '../services/firebase';
 import { MockDataService } from '../services/MockDataService';
 import { sendPasswordResetEmail } from 'firebase/auth';
+import { doc, onSnapshot } from 'firebase/firestore';
 
 export interface MockConfirmationResult {
   confirm: (otpCode: string) => Promise<void>;
@@ -87,9 +89,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  // Listen to Firebase Auth state changes
+  // Listen to Firebase Auth state changes and real-time user doc
   useEffect(() => {
+    let userDocUnsub: (() => void) | null = null;
+
     const unsubscribe = subscribeAuthState(async (fbUser) => {
+      if (userDocUnsub) {
+        userDocUnsub();
+        userDocUnsub = null;
+      }
+
       setLoading(true);
       if (fbUser) {
         try {
@@ -134,11 +143,60 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             MockDataService.addUser(profile);
           }
 
+          // Check if deleted or suspended
+          if (profile.status === 'suspended' || profile.status === 'deleted') {
+            await logoutFirebase();
+            setCurrentUser(null);
+            setUserProfileState(null);
+            setActiveRole('customer');
+            setLoading(false);
+            localStorage.setItem('barham_auth_notice', 'هذا الحساب غير مسجل أو تم حذفه من قبل الإدارة.');
+            return;
+          }
+
           setCurrentUser(profile);
           setUserProfileState(profile);
           setActiveRole(profile.role);
           if (profile.role === 'admin') {
             setHasAdmin(true);
+          }
+
+          // Setup real-time listener on user doc
+          try {
+            const userDocRef = doc(db, 'users', fbUser.uid);
+            userDocUnsub = onSnapshot(userDocRef, async (snap) => {
+              if (!snap.exists()) {
+                console.warn('[Realtime Auth] User profile document missing in Firestore snapshot. Auto-creating...');
+                if (profile) {
+                  try {
+                    await setUserProfile(profile);
+                  } catch (e) {
+                    console.warn('[Realtime Auth] Could not recreate user profile in Firestore:', e);
+                  }
+                }
+                return;
+              }
+              const liveData = snap.data() as UserProfile;
+              const isSuperAdminEmail = liveData.email?.toLowerCase().trim() === 'brhmyrwhy39@gmail.com';
+              if ((liveData.status === 'suspended' || liveData.status === 'deleted') && !isSuperAdminEmail) {
+                console.warn('[Realtime Auth] User profile suspended in Firestore. Logging out immediately.');
+                await logoutFirebase();
+                setCurrentUser(null);
+                setUserProfileState(null);
+                setActiveRole('customer');
+                localStorage.setItem('barham_auth_notice', 'هذا الحساب غير مسجل أو تم حذفه من قبل الإدارة.');
+                return;
+              }
+
+              setCurrentUser(liveData);
+              setUserProfileState(liveData);
+              setActiveRole(liveData.role);
+              if (liveData.role === 'admin') {
+                setHasAdmin(true);
+              }
+            });
+          } catch (e) {
+            console.warn('Realtime user doc listener setup failed:', e);
           }
         } catch (err) {
           console.error('Error fetching/creating Firestore user profile:', err);
@@ -151,7 +209,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLoading(false);
     });
 
-    return () => unsubscribe();
+    return () => {
+      if (userDocUnsub) userDocUnsub();
+      unsubscribe();
+    };
   }, []);
 
   const loginWithEmail = async (email: string, pass: string): Promise<void> => {

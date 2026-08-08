@@ -76,6 +76,11 @@ export const Header: React.FC<HeaderProps> = ({
     refreshNotifications();
   };
 
+  const handleClearAll = () => {
+    MockDataService.clearAllNotifications();
+    refreshNotifications();
+  };
+
   const handleDeleteNotif = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     MockDataService.deleteNotification(id);
@@ -103,6 +108,8 @@ export const Header: React.FC<HeaderProps> = ({
     customer: { label: 'زبون', color: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30', icon: <User className="w-3.5 h-3.5" /> },
     owner: { label: 'صاحب محل', color: 'bg-blue-500/20 text-blue-400 border-blue-500/30', icon: <Store className="w-3.5 h-3.5" /> },
     admin: { label: 'مالك النظام', color: 'bg-purple-500/20 text-purple-400 border-purple-500/30', icon: <ShieldAlert className="w-3.5 h-3.5" /> },
+    staff: { label: 'موظف', color: 'bg-amber-500/20 text-amber-400 border-amber-500/30', icon: <User className="w-3.5 h-3.5" /> },
+    tech: { label: 'فني صيانة', color: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/30', icon: <User className="w-3.5 h-3.5" /> },
   };
 
   const navItems = [
@@ -114,110 +121,75 @@ export const Header: React.FC<HeaderProps> = ({
   ];
 
   return (
-    <header className="sticky top-0 z-40 bg-slate-950/95 backdrop-blur-md border-b border-slate-800 text-slate-100 shadow-2xl">
-      {/* Main Navbar */}
+    <header className="sticky top-0 z-40 bg-[#090d16]/95 backdrop-blur-md border-b border-slate-800/80 text-slate-100 shadow-xl">
+      {/* Main Navbar matching reference screenshot */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-20 gap-4">
-          {/* Logo */}
-          <div className="flex items-center gap-3 cursor-pointer" onClick={() => setActiveTab('home')}>
-            <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-blue-700 via-blue-600 to-cyan-500 p-0.5 shadow-lg shadow-blue-500/20">
-              <div className="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center">
-                <div className="relative">
-                  <Smartphone className="w-6 h-6 text-blue-400" />
-                  <Wrench className="w-3.5 h-3.5 text-cyan-300 absolute -bottom-1 -right-1" />
-                </div>
-              </div>
-            </div>
-            <div>
-              <div className="text-xl font-black tracking-tight text-white flex items-center gap-1">
-                BARHAM<span className="text-blue-500 font-extrabold">PRO</span>
-              </div>
-              <p className="text-[10px] text-slate-400 font-medium">منصة إدارة الصيانة والمحلات</p>
-            </div>
-          </div>
-
-          {/* Search Box */}
-          <div className="hidden md:flex flex-1 max-w-md mx-4 relative">
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ابحث عن محل، جهاز، قطع غيار، أو صيانة..."
-              className="w-full bg-slate-900/90 border border-slate-800 rounded-xl py-2.5 pr-10 pl-4 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all shadow-inner"
-            />
-            <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-3.5" />
-          </div>
-
-          {/* Navigation Links - Only visible in customer view */}
-          {activeRole === 'customer' && (
-            <nav className="hidden lg:flex items-center gap-1">
-              {navItems.map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => setActiveTab(item.id)}
-                  className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-all ${
-                    activeTab === item.id
-                      ? 'bg-blue-600/10 text-blue-400 border border-blue-500/20 shadow-sm'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-900'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </nav>
-          )}
-
-          {/* Right Actions */}
+        <div className="flex items-center justify-between h-18 py-3">
+          {/* Header Title & Subtitle based on Role */}
           <div className="flex items-center gap-3">
-            {/* Shopping Cart Button */}
-            <button
-              onClick={onOpenCart}
-              className="relative p-2.5 bg-slate-900 border border-slate-800 rounded-xl text-slate-300 hover:text-white hover:border-slate-700 transition-all"
-              title="سلة المشتريات"
-            >
-              <ShoppingCart className="w-5 h-5" />
-              {cartCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 bg-blue-600 text-white text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center border-2 border-slate-950 shadow-md animate-bounce">
-                  {cartCount}
-                </span>
-              )}
-            </button>
+            <div>
+              <h1 className="text-xl font-extrabold text-white tracking-tight">
+                {activeRole === 'admin'
+                  ? 'لوحة تحكم المالك'
+                  : activeRole === 'owner'
+                  ? 'متجر النخبة'
+                  : 'برهم برو'}
+              </h1>
+              <p className="text-xs text-slate-400 font-medium mt-0.5">
+                {activeRole === 'admin' ? (
+                  <>مرحباً، <span className="text-blue-500 font-bold">المدير</span></>
+                ) : activeRole === 'owner' ? (
+                  'صاحب محل'
+                ) : (
+                  'مرحبا بك'
+                )}
+              </p>
+            </div>
+          </div>
 
-            {/* Notifications Bell */}
+          {/* Left Header Icons (Notification Bell & Hamburger Menu) */}
+          <div className="flex items-center gap-3">
+            {/* Notification Bell */}
             <div className="relative">
               <button
                 onClick={() => setShowNotifications(!showNotifications)}
-                className="p-2.5 bg-slate-900 border border-slate-800 rounded-xl text-slate-300 hover:text-white hover:border-slate-700 transition-all relative"
+                className="relative p-2.5 bg-[#121927] hover:bg-[#182235] border border-slate-800 rounded-xl text-slate-300 hover:text-white transition-all cursor-pointer"
                 title="الإشعارات"
               >
                 <Bell className="w-5 h-5" />
                 {unreadCount > 0 && (
-                  <>
-                    <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 bg-amber-400 rounded-full animate-ping"></span>
-                    <span className="absolute -top-1 -right-1 bg-amber-500 text-slate-950 text-[10px] font-black w-4 h-4 rounded-full flex items-center justify-center shadow-md">
-                      {unreadCount}
-                    </span>
-                  </>
+                  <span className="absolute -top-1 -left-1 bg-red-500 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center border border-slate-950 shadow-md">
+                    {unreadCount}
+                  </span>
                 )}
               </button>
 
               {/* Notifications Dropdown */}
               {showNotifications && (
-                <div className="absolute left-0 mt-3 w-80 sm:w-96 bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-4 z-50 text-slate-200">
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-3">
+                <div className="absolute left-0 mt-3 w-80 sm:w-96 bg-[#101726] border border-slate-800 rounded-2xl shadow-2xl p-4 z-50 text-slate-200">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-800/80 mb-3">
                     <h4 className="font-bold text-sm text-white flex items-center gap-2">
-                      <Bell className="w-4 h-4 text-amber-400" /> الإشعارات والتنبيهات
+                      <Bell className="w-4 h-4 text-blue-400" /> الإشعارات والتنبيهات
                     </h4>
                     <div className="flex items-center gap-2">
                       {unreadCount > 0 && (
                         <button
                           onClick={handleMarkAllRead}
-                          className="text-[11px] text-blue-400 hover:text-blue-300 font-bold flex items-center gap-1 bg-blue-500/10 px-2 py-0.5 rounded-lg border border-blue-500/20"
+                          className="text-[11px] text-blue-400 hover:text-blue-300 font-bold flex items-center gap-1 bg-blue-500/10 px-2 py-0.5 rounded-lg border border-blue-500/20 cursor-pointer"
                         >
                           <CheckCheck className="w-3 h-3" /> قراءة الكل
                         </button>
                       )}
-                      <span className="text-[11px] text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full font-bold">
+                      {notifications.length > 0 && (
+                        <button
+                          onClick={handleClearAll}
+                          className="text-[11px] text-red-400 hover:text-red-300 font-bold flex items-center gap-1 bg-red-500/10 px-2 py-0.5 rounded-lg border border-red-500/20 cursor-pointer"
+                          title="حذف كل الإشعارات"
+                        >
+                          <Trash2 className="w-3 h-3" /> مسح الكل
+                        </button>
+                      )}
+                      <span className="text-[11px] text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded-full font-bold">
                         {notifications.length}
                       </span>
                     </div>
@@ -284,103 +256,76 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </div>
 
-            {/* Auth Profile Menu / Button */}
+            {/* Menu Icon / User Account Menu Toggle */}
             <div className="relative">
-              {userProfile ? (
-                <button
-                  onClick={() => setShowUserMenu(!showUserMenu)}
-                  className="flex items-center gap-2.5 p-1.5 pl-3 bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-xl transition-all"
-                >
-                  <div className="w-8 h-8 rounded-lg bg-blue-600/30 border border-blue-500/40 flex items-center justify-center text-blue-400 font-bold text-sm overflow-hidden">
-                    {userProfile.photoURL ? (
-                      <img src={userProfile.photoURL} alt={userProfile.displayName} className="w-full h-full object-cover" />
-                    ) : (
-                      userProfile.displayName ? userProfile.displayName.charAt(0) : 'U'
-                    )}
-                  </div>
-                  <div className="text-right hidden sm:block">
-                    <div className="text-xs font-bold text-slate-200 truncate max-w-[120px]">
-                      {userProfile.displayName}
-                    </div>
-                    <div className={`text-[10px] px-1.5 py-0.5 rounded border inline-flex items-center gap-1 mt-0.5 ${roleLabels[activeRole].color}`}>
-                      {roleLabels[activeRole].icon}
-                      {roleLabels[activeRole].label}
-                    </div>
-                  </div>
-                  <ChevronDown className="w-4 h-4 text-slate-400" />
-                </button>
-              ) : (
-                <button
-                  onClick={onOpenAuth}
-                  className="bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-lg shadow-blue-600/20 transition-all flex items-center gap-2"
-                >
-                  <User className="w-4 h-4" />
-                  تسجيل الدخول
-                </button>
-              )}
+              <button
+                onClick={() => setShowUserMenu(!showUserMenu)}
+                className="p-2.5 bg-[#121927] hover:bg-[#182235] border border-slate-800 rounded-xl text-slate-300 hover:text-white transition-all flex items-center justify-center"
+                title="القائمة"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
 
               {/* User Menu Dropdown */}
-              {showUserMenu && userProfile && (
-                <div className="absolute left-0 mt-3 w-64 bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-3 z-50 text-slate-200">
-                  <div className="p-3 border-b border-slate-800 mb-2 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400 font-bold overflow-hidden shrink-0">
-                      {userProfile.photoURL ? (
-                        <img src={userProfile.photoURL} alt={userProfile.displayName} className="w-full h-full object-cover" />
-                      ) : (
-                        userProfile.displayName?.charAt(0) || 'U'
-                      )}
-                    </div>
-                    <div className="overflow-hidden">
-                      <div className="font-bold text-sm text-white truncate">{userProfile.displayName}</div>
-                      <div className="text-xs text-slate-400 truncate">{userProfile.email}</div>
-                    </div>
-                  </div>
+              {showUserMenu && (
+                <div className="absolute left-0 mt-3 w-64 bg-[#101726] border border-slate-800 rounded-2xl shadow-2xl p-3 z-50 text-slate-200">
+                  {userProfile ? (
+                    <>
+                      <div className="p-3 border-b border-slate-800 mb-2 flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400 font-bold overflow-hidden shrink-0">
+                          {userProfile.photoURL ? (
+                            <img src={userProfile.photoURL} alt={userProfile.displayName} className="w-full h-full object-cover" />
+                          ) : (
+                            userProfile.displayName?.charAt(0) || 'U'
+                          )}
+                        </div>
+                        <div className="overflow-hidden">
+                          <div className="font-bold text-sm text-white truncate">{userProfile.displayName}</div>
+                          <div className="text-xs text-slate-400 truncate">{userProfile.email}</div>
+                        </div>
+                      </div>
 
-                  <div className="space-y-1 text-xs">
-                    {activeRole !== 'customer' && (
-                      <button
-                        onClick={() => {
-                          setActiveTab('dashboard');
-                          setShowUserMenu(false);
-                        }}
-                        className="w-full text-right px-3 py-2 rounded-xl hover:bg-slate-800 text-slate-200 flex items-center justify-between"
-                      >
-                        <span>لوحة التحكم ({roleLabels[activeRole].label})</span>
-                        <Settings className="w-4 h-4 text-blue-400" />
-                      </button>
-                    )}
+                      <div className="space-y-1 text-xs">
+                        <button
+                          onClick={() => {
+                            setShowProfileModal(true);
+                            setShowUserMenu(false);
+                          }}
+                          className="w-full text-right px-3 py-2 rounded-xl hover:bg-slate-800 text-slate-200 flex items-center justify-between font-bold"
+                        >
+                          <span>تعديل الاسم والصورة الشخصية</span>
+                          <User className="w-4 h-4 text-emerald-400" />
+                        </button>
 
-                    {userProfile.role === 'customer' && activeRole === 'customer' && (
-                      <button
-                        onClick={() => {
-                          setShowProfileModal(true);
-                          setShowUserMenu(false);
-                        }}
-                        className="w-full text-right px-3 py-2 rounded-xl hover:bg-slate-800 text-slate-200 flex items-center justify-between font-bold"
-                      >
-                        <span>تعديل الاسم والصورة الشخصية</span>
-                        <User className="w-4 h-4 text-emerald-400" />
-                      </button>
-                    )}
-
+                        <button
+                          onClick={() => {
+                            logout();
+                            setShowUserMenu(false);
+                          }}
+                          className="w-full text-right px-3 py-2 rounded-xl hover:bg-red-500/10 text-red-400 flex items-center justify-between border-t border-slate-800 mt-2"
+                        >
+                          <span>تسجيل الخروج</span>
+                          <LogOut className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </>
+                  ) : (
                     <button
                       onClick={() => {
-                        logout();
+                        onOpenAuth();
                         setShowUserMenu(false);
                       }}
-                      className="w-full text-right px-3 py-2 rounded-xl hover:bg-red-500/10 text-red-400 flex items-center justify-between border-t border-slate-800 mt-2"
+                      className="w-full text-center py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl transition-all"
                     >
-                      <span>تسجيل الخروج</span>
-                      <LogOut className="w-4 h-4" />
+                      تسجيل الدخول
                     </button>
-                  </div>
+                  )}
                 </div>
               )}
             </div>
-
-            {/* Mobile Menu Toggle - Removed as requested */}
           </div>
         </div>
+      </div>
 
         {/* Mobile Navigation Drawer - Hidden for customer view */}
         {mobileMenuOpen && activeRole !== 'customer' && (
@@ -411,7 +356,6 @@ export const Header: React.FC<HeaderProps> = ({
             ))}
           </div>
         )}
-      </div>
       {/* User Profile Edit Modal */}
       <UserProfileModal
         isOpen={showProfileModal}

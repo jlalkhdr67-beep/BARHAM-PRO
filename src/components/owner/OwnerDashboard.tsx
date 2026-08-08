@@ -30,16 +30,38 @@ import {
   Tag,
   RefreshCw,
   XCircle,
-  ShoppingBag
+  ShoppingBag,
+  BarChart3,
+  Home,
+  Bell,
+  MoreHorizontal,
+  UserCheck
 } from 'lucide-react';
 import { MockDataService } from '../../services/MockDataService';
 import { useAuth } from '../../context/AuthContext';
-import { Product, MaintenanceTicket, MaintenanceStage, Invoice, Branch, Staff, MaintenanceStatus, Shop, Offer, ProductOrder, ProductOrderStatus } from '../../types';
+import { Product, MaintenanceTicket, MaintenanceStage, Invoice, Branch, Staff, MaintenanceStatus, Shop, Offer, ProductOrder, ProductOrderStatus, AppNotification, UserProfile } from '../../types';
 import { UserProfileModal } from '../common/UserProfileModal';
 import { formatIQD, printInvoicePDF, printThermalReceipt88mm, printThermalReceipt44mm } from '../../utils/pdfGenerator';
 import { generateBarcodeDataUrl, generateQRCodeDataUrl } from '../../utils/barcodeUtils';
 import { uploadProductImage } from '../../utils/storageUtils';
 import { ConfirmModal } from '../common/ConfirmModal';
+import {
+  setProductInFirestore,
+  deleteProductFromFirestore,
+  setTicketInFirestore,
+  setNotificationInFirestore,
+  setOrderInFirestore,
+  setInvoiceInFirestore,
+  subscribeToProductsFromFirestore,
+  subscribeToTicketsFromFirestore,
+  subscribeToOrdersFromFirestore,
+  subscribeToNotificationsFromFirestore,
+  subscribeToInvoicesFromFirestore,
+  subscribeToUsersFromFirestore,
+  deleteUserFromFirestore,
+  updateUserProfile as updateFirestoreUserProfile
+} from '../../services/firebase';
+import { IRAQI_GOVERNORATES } from '../../utils/governorates';
 
 interface OwnerDashboardProps {
   onPreviewStore?: (shop: Shop) => void;
@@ -47,7 +69,8 @@ interface OwnerDashboardProps {
 
 export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }) => {
   const { userProfile, updateUserProfile, logout } = useAuth();
-  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'products' | 'maintenance' | 'invoices' | 'branches' | 'staff' | 'offers'>('overview');
+  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'products' | 'orders' | 'maintenance' | 'invoices' | 'branches' | 'staff' | 'users' | 'offers' | 'more'>('overview');
+  const [moreSubTab, setMoreSubTab] = useState<'invoices' | 'offers' | 'branches' | 'staff' | 'users'>('invoices');
 
   // Profile Edit State
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -75,6 +98,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
   const [branches, setBranches] = useState<Branch[]>([]);
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [offersList, setOffersList] = useState<Offer[]>([]);
+  const [usersList, setUsersList] = useState<UserProfile[]>([]);
+  const [userSearchQuery, setUserSearchQuery] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState<'all' | 'customer' | 'owner' | 'staff'>('all');
   const [loading, setLoading] = useState(true);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
@@ -221,6 +247,46 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
 
   useEffect(() => {
     fetchData();
+
+    // Subscribe to Firestore real-time updates for Products, Tickets, and Orders
+    const unsubProducts = subscribeToProductsFromFirestore((firestoreProducts) => {
+      const list = firestoreProducts || [];
+      setProducts(list);
+      MockDataService.saveProducts(list);
+    });
+
+    const unsubTickets = subscribeToTicketsFromFirestore((firestoreTickets) => {
+      const list = firestoreTickets || [];
+      setTickets(list);
+      MockDataService.saveTickets(list);
+    });
+
+    const unsubOrders = subscribeToOrdersFromFirestore((firestoreOrders) => {
+      const list = firestoreOrders || [];
+      setProductOrders(list);
+      MockDataService.saveProductOrders(list);
+    });
+
+    const unsubInvoices = subscribeToInvoicesFromFirestore((firestoreInvoices) => {
+      const list = firestoreInvoices || [];
+      setInvoices(list);
+      MockDataService.saveInvoices(list);
+    });
+
+    const unsubUsers = subscribeToUsersFromFirestore((firestoreUsers) => {
+      if (firestoreUsers && firestoreUsers.length > 0) {
+        firestoreUsers.forEach((u) => MockDataService.addUser(u));
+      }
+      setUsersList(MockDataService.getUsers());
+    });
+
+    return () => {
+      unsubProducts();
+      unsubTickets();
+      unsubOrders();
+      unsubInvoices();
+      unsubUsers();
+    };
   }, [userProfile]);
 
   const fetchData = async () => {
@@ -246,6 +312,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
       setStaffList(MockDataService.getStaff());
       setOffersList(MockDataService.getOffers());
       setProductOrders(MockDataService.getProductOrders());
+      setUsersList(MockDataService.getUsers());
     } catch (err) {
       console.error(err);
     } finally {
@@ -301,6 +368,14 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
         images: [imgToUse],
       };
       MockDataService.updateProduct(editingProdId, updates);
+      const existing = MockDataService.getProducts().find((p) => p.id === editingProdId);
+      if (existing) {
+        try {
+          await setProductInFirestore(existing);
+        } catch (err) {
+          console.warn('Failed to update product in Firestore:', err);
+        }
+      }
       setProducts(MockDataService.getProducts());
     } else {
       const newProd: Product = {
@@ -318,6 +393,11 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
         createdAt: new Date().toISOString(),
       };
       MockDataService.addProduct(newProd);
+      try {
+        await setProductInFirestore(newProd);
+      } catch (err) {
+        console.warn('Failed to save product in Firestore:', err);
+      }
       setProducts(MockDataService.getProducts());
     }
 
@@ -331,6 +411,11 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
 
   const handleDeleteProduct = async (id: string) => {
     MockDataService.deleteProduct(id);
+    try {
+      await deleteProductFromFirestore(id);
+    } catch (err) {
+      console.warn('Failed to delete product from Firestore:', err);
+    }
     setProducts(MockDataService.getProducts());
   };
 
@@ -366,7 +451,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
     setShowTicketModal(true);
   };
 
-  const handleRejectTicketRequest = (ticket: MaintenanceTicket) => {
+  const handleRejectTicketRequest = async (ticket: MaintenanceTicket) => {
     const updatedStages = (ticket.stages && ticket.stages.length > 0 ? ticket.stages : getOrInitializeTicketStages(ticket)).map((stg) => {
       if (stg.status === 'pending_owner_approval') {
         return { ...stg, title: 'تم رفض الطلب من قبل صاحب المحل', completed: true, date: 'الآن' };
@@ -374,12 +459,19 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
       return stg;
     });
 
-    MockDataService.updateTicket(ticket.id, {
-      status: 'rejected',
+    const updatedTicketData = {
+      status: 'rejected' as const,
       rejectionReason: 'اعتذار عن قبول الطلب لعدم توفر القطع الأصلية أو إمكانية الصيانة حالياً.',
       updatedAt: new Date().toISOString(),
       stages: updatedStages,
-    });
+    };
+
+    MockDataService.updateTicket(ticket.id, updatedTicketData);
+    try {
+      await setTicketInFirestore({ ...ticket, ...updatedTicketData });
+    } catch (e) {
+      console.warn('Error saving rejected ticket to Firestore:', e);
+    }
     setTickets(MockDataService.getTickets());
   };
 
@@ -407,30 +499,46 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
       stages: finalStages,
     };
 
+    const mergedTicket: MaintenanceTicket = {
+      ...selectedTicket,
+      ...updatedTicket,
+    };
+
     MockDataService.updateTicket(selectedTicket.id, updatedTicket);
+    try {
+      await setTicketInFirestore(mergedTicket);
+    } catch (e) {
+      console.warn('Failed to save ticket in Firestore:', e);
+    }
     setTickets(MockDataService.getTickets());
 
     // Send notification to the customer about maintenance updates
     if (selectedTicket.customerId) {
       const sName = selectedTicket.shopName || currentShop?.name || 'مركز صيانة برهم';
+      let notifObj: AppNotification | null = null;
+
       if (ticketStatus === 'ready') {
-        MockDataService.addNotification({
+        notifObj = {
+          id: `notif_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
           userId: selectedTicket.customerId,
           title: 'جهازك جاهز للتسليم! 📱✅',
-          message: `تم الانتهاء من صيانة جهازك وهو الآن جاهز للاستلام من المحل.\n\n• رقم التذكرة: ${selectedTicket.ticketNumber}\n• اسم المحل: ${sName}\n• تاريخ الجاهزية: ${new Date().toLocaleDateString('ar-IQ')}`,
-          type: 'maintenance',
+          message: `تم الانتهاء من صيانة جهازك (${selectedTicket.deviceType}) وهو الآن جاهز للاستلام من محل (${sName}).\n\n• رقم التذكرة: #${selectedTicket.ticketNumber}\n• اسم الجهاز: ${selectedTicket.deviceType}\n• اسم المحل: ${sName}`,
+          type: 'success',
           category: 'maintenance',
+          createdAt: new Date().toISOString(),
           read: false
-        });
+        };
       } else if (ticketStatus === 'awaiting_approval') {
-        MockDataService.addNotification({
+        notifObj = {
+          id: `notif_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
           userId: selectedTicket.customerId,
           title: 'عرض سعر وتكلفة صيانة جديد 💰',
           message: `تم تحديد تكلفة صيانة جهازك (${selectedTicket.deviceType}) بمبلغ ${formatIQD(Number(ticketCost))} د.ع لدى مركز ${sName}.\n\nملاحظة المحل/الفني: ${technicianNote || 'لا توجد ملاحظات إضافية'}.\nيرجى فتح التذكرة في التطبيق للموافقة والبدء بالعمل.`,
-          type: 'maintenance',
+          type: 'info',
           category: 'maintenance',
+          createdAt: new Date().toISOString(),
           read: false
-        });
+        };
       } else {
         const statusLabels: Record<string, string> = {
           pending_owner_approval: 'بانتظار تحديد التكلفة',
@@ -438,17 +546,28 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
           inspecting: 'قيد الفحص وتجهيز العمل',
           repairing: 'قيد الصيانة والتصليح',
           ready: 'جاهز للتسليم',
-          delivered: 'تم التسليم والانتهاء',
-          rejected: 'مرفوض'
+          delivered: 'تم التسليم والمغادرة',
+          rejected: 'ملغى أو مرفوض',
         };
-        MockDataService.addNotification({
+        notifObj = {
+          id: `notif_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
           userId: selectedTicket.customerId,
-          title: 'تحديث جديد على حالة صيانة جهازك 🔧',
-          message: `تم تحديث حالة صيانة جهازك (${selectedTicket.deviceType}) إلى: (${statusLabels[ticketStatus] || ticketStatus}).\n\nملاحظات الفني: ${technicianNote || 'لا توجد ملاحظات إضافية حتى الآن.'}`,
-          type: 'maintenance',
+          title: 'تحديث حالة الصيانة 🛠️',
+          message: `تم تحديث حالة صيانة جهازك (${selectedTicket.deviceType}) لدى ${sName} إلى: (${statusLabels[ticketStatus] || ticketStatus}).\n\nملاحظات الفني: ${technicianNote || 'لا توجد ملاحظات إضافية حتى الآن.'}`,
+          type: 'info',
           category: 'maintenance',
+          createdAt: new Date().toISOString(),
           read: false
-        });
+        };
+      }
+
+      if (notifObj) {
+        MockDataService.addNotification(notifObj);
+        try {
+          await setNotificationInFirestore(notifObj);
+        } catch (e) {
+          console.warn('Failed to save ticket notification in Firestore:', e);
+        }
       }
     }
 
@@ -492,6 +611,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
 
     MockDataService.addInvoice(newInvoice);
     setInvoices(MockDataService.getInvoices());
+
+    try {
+      await setInvoiceInFirestore(newInvoice);
+    } catch (err) {
+      console.warn('Failed to save invoice in Firestore:', err);
+    }
 
     try {
       printInvoicePDF(newInvoice, invoicePrintFormat);
@@ -827,12 +952,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
         </div>
         <div className="space-y-2">
           <h2 className="text-2xl sm:text-3xl font-black text-white">
-            {isRejected ? 'تم رفض طلب المحل ❌' : 'الحساب معلق ⏳ بانتظار موافقة المالك'}
+            {isRejected ? 'تم رفض طلب المحل ❌' : 'حسابك قيد مراجعة الإدارة، يرجى الانتظار حتى تتم الموافقة.'}
           </h2>
           <p className="text-sm text-slate-300 leading-relaxed max-w-lg mx-auto">
             {isRejected
               ? 'عذراً، تم رفض طلب اعتماد تسجيل المحل من قبل مالك المنصة الرئيسي (Super Admin). يرجى مراجعة إدارة المنصة أو التواصل عبر الدعم الفني.'
-              : 'تم تسجيل حساب المحل بنجاح. حسابك معلق حالياً ولا يمكنك إجراء أي عمليات أو إضافة منتجات أو فواتير حتى يتم قبول طلبك وموافقته رسمياً من قبل مالك المنصة الرئيسي (Super Admin).'
+              : 'حسابك قيد مراجعة الإدارة، يرجى الانتظار حتى تتم الموافقة.'
             }
           </p>
         </div>
@@ -1197,6 +1322,13 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
             </button>
           )}
           <button
+            onClick={() => setActiveSubTab('users')}
+            className="bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-purple-600/20 cursor-pointer"
+          >
+            <Users className="w-4 h-4" />
+            <span>إدارة المستخدمين 👥</span>
+          </button>
+          <button
             onClick={() => setShowInvoiceModal(true)}
             className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-emerald-600/20"
           >
@@ -1226,7 +1358,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
 
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
           <div className="text-xs text-slate-400 font-medium mb-1">إجمالي المبيعات</div>
-          <div className="text-2xl font-black text-emerald-400">{formatIQD(totalSalesIQD)}</div>
+          <div className="text-2xl font-black text-emerald-400">{totalSalesIQD.toLocaleString()} د.ع</div>
           <span className="text-[10px] text-emerald-500 mt-1 block">من فواتير المحل المعتمدة</span>
         </div>
 
@@ -1249,34 +1381,158 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
         </div>
       </div>
 
-      {/* Secondary Navigation Tabs */}
-      <div className="flex border-b border-slate-800 space-x-2 space-x-reverse overflow-x-auto pb-1">
-        {[
-          { id: 'overview', label: 'نظرة عامة والمنتجات', icon: <Package className="w-4 h-4" /> },
-          { id: 'orders', label: 'طلبات الشراء', icon: <ShoppingBag className="w-4 h-4 text-emerald-400" /> },
-          { id: 'maintenance', label: 'إدارة طلبات الصيانة', icon: <Wrench className="w-4 h-4" /> },
-          { id: 'invoices', label: 'سجل الفواتير والـ PDF', icon: <Receipt className="w-4 h-4" /> },
-          { id: 'offers', label: 'إدارة العروض والخصومات', icon: <Tag className="w-4 h-4 text-rose-400" /> },
-          { id: 'branches', label: 'الفروع (Branches)', icon: <Building2 className="w-4 h-4" /> },
-          { id: 'staff', label: 'الموظفون والصلاحيات', icon: <Users className="w-4 h-4" /> },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveSubTab(tab.id as any)}
-            className={`px-4 py-3 text-xs font-bold transition-all border-b-2 flex items-center gap-2 whitespace-nowrap ${
-              activeSubTab === tab.id
-                ? 'border-blue-500 text-blue-400 bg-slate-900/50'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            {tab.icon}
-            <span>{tab.label}</span>
-          </button>
-        ))}
-      </div>
+      {/* SCREEN 2 - OWNER DASHBOARD SECTIONS WHEN OVERVIEW IS ACTIVE */}
+      {activeSubTab === 'overview' && (
+        <div className="space-y-6">
+          {/* Section 1: الطلبات الجديدة */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">الطلبات الجديدة</h3>
+              <button onClick={() => setActiveSubTab('orders')} className="text-xs font-bold text-blue-500 hover:text-blue-400">
+                عرض الكل
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {shopOrders.length === 0 ? (
+                <div className="bg-[#101726] border border-slate-800/80 rounded-2xl p-6 text-center text-slate-400 text-xs font-medium">
+                  لا توجد طلبات جديدة حالياً
+                </div>
+              ) : (
+                shopOrders.slice(0, 3).map((ord) => (
+                  <div key={ord.id} className="bg-[#101726] border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between gap-3 shadow-md">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-extrabold text-white text-sm">#{ord.orderNumber || ord.id.slice(-4)}</span>
+                        <span className="text-slate-300 font-medium text-xs">| {ord.customerName}</span>
+                      </div>
+                      <div className="text-xs text-slate-400">{ord.productName}</div>
+                      <div className="text-[11px] text-slate-500">{new Date(ord.createdAt).toLocaleTimeString('ar-IQ', { hour: '2-digit', minute: '2-digit' })}</div>
+                    </div>
+                    <span className="bg-blue-600/20 text-blue-400 border border-blue-500/30 text-xs font-bold px-3 py-1 rounded-full">
+                      {ord.status === 'pending' ? 'جديد' : ord.status}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Section 2: الإحصائيات */}
+          <div className="space-y-3">
+            <h3 className="text-base font-bold text-white">الإحصائيات</h3>
+            <div className="grid grid-cols-3 gap-3">
+              {/* Stat Card 1 */}
+              <div className="bg-[#101726] border border-slate-800/80 rounded-2xl p-4 flex flex-col justify-between shadow-md">
+                <div className="w-9 h-9 rounded-xl bg-purple-600/15 border border-purple-500/20 flex items-center justify-center text-purple-400 mb-3">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-xl font-extrabold text-white">{totalSalesIQD.toLocaleString()}</div>
+                  <div className="text-xs text-slate-400 font-medium mt-1">المبيعات (د.ع)</div>
+                </div>
+              </div>
+
+              {/* Stat Card 2 */}
+              <div className="bg-[#101726] border border-slate-800/80 rounded-2xl p-4 flex flex-col justify-between shadow-md">
+                <div className="w-9 h-9 rounded-xl bg-amber-600/15 border border-amber-500/20 flex items-center justify-center text-amber-400 mb-3">
+                  <Package className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-xl font-extrabold text-white">{shopProducts.length}</div>
+                  <div className="text-xs text-slate-400 font-medium mt-1">المنتجات</div>
+                </div>
+              </div>
+
+              {/* Stat Card 3 */}
+              <div className="bg-[#101726] border border-slate-800/80 rounded-2xl p-4 flex flex-col justify-between shadow-md">
+                <div className="w-9 h-9 rounded-xl bg-emerald-600/15 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-3">
+                  <Wrench className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-xl font-extrabold text-white">{shopTickets.length}</div>
+                  <div className="text-xs text-slate-400 font-medium mt-1">طلبات الصيانة</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Section 3: إدارة المتجر */}
+          <div className="space-y-3">
+            <h3 className="text-base font-bold text-white">إدارة المتجر</h3>
+            <div className="grid grid-cols-3 gap-3">
+              <button
+                onClick={() => setActiveSubTab('maintenance')}
+                className="bg-[#101726] hover:bg-[#182235] border border-slate-800/80 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 transition-all group shadow-md"
+              >
+                <div className="w-10 h-10 rounded-xl bg-blue-600/15 border border-blue-500/20 flex items-center justify-center text-blue-500 group-hover:scale-110 transition-transform">
+                  <Wrench className="w-5 h-5" />
+                </div>
+                <span className="text-xs font-bold text-slate-200">طلبات الصيانة</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  setEditingProdId(null);
+                  setShowProductModal(true);
+                }}
+                className="bg-[#101726] hover:bg-[#182235] border border-slate-800/80 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 transition-all group shadow-md"
+              >
+                <div className="w-10 h-10 rounded-xl bg-blue-600/15 border border-blue-500/20 flex items-center justify-center text-blue-500 group-hover:scale-110 transition-transform">
+                  <Plus className="w-5 h-5" />
+                </div>
+                <span className="text-xs font-bold text-slate-200">إضافة منتج</span>
+              </button>
+
+              <button
+                onClick={() => setActiveSubTab('products')}
+                className="bg-[#101726] hover:bg-[#182235] border border-slate-800/80 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 transition-all group shadow-md"
+              >
+                <div className="w-10 h-10 rounded-xl bg-blue-600/15 border border-blue-500/20 flex items-center justify-center text-blue-500 group-hover:scale-110 transition-transform">
+                  <Package className="w-5 h-5" />
+                </div>
+                <span className="text-xs font-bold text-slate-200">المنتجات</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  setActiveSubTab('more');
+                  setMoreSubTab('invoices');
+                }}
+                className="bg-[#101726] hover:bg-[#182235] border border-slate-800/80 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 transition-all group shadow-md"
+              >
+                <div className="w-10 h-10 rounded-xl bg-blue-600/15 border border-blue-500/20 flex items-center justify-center text-blue-500 group-hover:scale-110 transition-transform">
+                  <BarChart3 className="w-5 h-5" />
+                </div>
+                <span className="text-xs font-bold text-slate-200">التقارير</span>
+              </button>
+
+              <button
+                onClick={() => setActiveSubTab('users')}
+                className="bg-[#101726] hover:bg-[#182235] border border-slate-800/80 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 transition-all group shadow-md"
+              >
+                <div className="w-10 h-10 rounded-xl bg-purple-600/15 border border-purple-500/20 flex items-center justify-center text-purple-400 group-hover:scale-110 transition-transform">
+                  <Users className="w-5 h-5" />
+                </div>
+                <span className="text-xs font-bold text-slate-200">إدارة المستخدمين</span>
+              </button>
+
+              <button
+                onClick={() => setActiveSubTab('orders')}
+                className="bg-[#101726] hover:bg-[#182235] border border-slate-800/80 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 transition-all group shadow-md"
+              >
+                <div className="w-10 h-10 rounded-xl bg-blue-600/15 border border-blue-500/20 flex items-center justify-center text-blue-500 group-hover:scale-110 transition-transform">
+                  <ShoppingBag className="w-5 h-5" />
+                </div>
+                <span className="text-xs font-bold text-slate-200">الطلبات</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* SUBTAB 1: PRODUCTS MANAGEMENT & BARCODES */}
-      {activeSubTab === 'overview' && (
+      {activeSubTab === 'products' && (
         <div className="space-y-4">
           <div className="flex justify-between items-center">
             <h3 className="text-lg font-black text-white">إدارة منتجات المتجر والمخزون</h3>
@@ -1405,15 +1661,20 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
                         </span>
                         {isPendingApproval ? (
                           <span className="bg-amber-500/20 text-amber-400 border border-amber-500/40 text-[11px] font-bold px-3 py-0.5 rounded-full flex items-center gap-1 animate-pulse">
-                            <span>⚡ طلب جديد بانتظار موافقتك كمالك للمحل</span>
+                            <span>⚡ طلب جديد بانتظار موافقتك وتحديد التكلفة</span>
+                          </span>
+                        ) : t.status === 'awaiting_approval' ? (
+                          <span className="bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[11px] font-bold px-3 py-0.5 rounded-full flex items-center gap-1 animate-pulse">
+                            <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                            <span>في انتظار رد الزبون على السعر</span>
                           </span>
                         ) : isRejected ? (
                           <span className="bg-red-500/20 text-red-400 border border-red-500/40 text-[11px] font-bold px-3 py-0.5 rounded-full">
-                            🛑 تم رفض الطلب
+                            {t.rejectionReason?.includes('الزبون') ? '🛑 تم الرفض من قبل الزبون' : '🛑 تم رفض الطلب'}
                           </span>
                         ) : (
                           <span className="bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[11px] font-bold px-3 py-0.5 rounded-full">
-                            ✅ تمت الموافقة - جاري التنفيذ
+                            ✅ وافق الزبون - قيد الصيانة والإصلاح
                           </span>
                         )}
                         <span className="text-xs text-slate-400">الزبون: {t.customerName} ({t.customerPhone})</span>
@@ -1495,259 +1756,512 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
         </div>
       )}
 
-      {/* SUBTAB 3: INVOICES PDF */}
-      {activeSubTab === 'invoices' && (
-        <div className="space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="text-lg font-black text-white">سجل الفواتير وطباعة الـ PDF</h3>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => {
-                  setInvoicePrintFormat('A4');
-                  setInvCustomerName('');
-                  setInvCustomerPhone('');
-                  setInvItemDesc('');
-                  setInvItemPrice(0);
-                  setInvItemQty(1);
-                  setShowInvoiceModal(true);
-                }}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-4 py-2 rounded-xl flex items-center gap-2"
-              >
-                <Printer className="w-4 h-4" />
-                <span>فاتورة جديدة PDF</span>
-              </button>
-            </div>
+      {/* MORE SECTIONS CONTAINER */}
+      {(activeSubTab === 'more' || activeSubTab === 'invoices' || activeSubTab === 'offers' || activeSubTab === 'branches' || activeSubTab === 'staff' || activeSubTab === 'users') && (
+        <div className="space-y-6">
+          <div className="bg-[#101726] border border-slate-800/80 p-2 rounded-2xl flex items-center justify-around gap-1 overflow-x-auto shadow-md">
+            <button
+              onClick={() => { setActiveSubTab('more'); setMoreSubTab('users'); }}
+              className={`flex-1 min-w-[130px] py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                (activeSubTab === 'users' || (activeSubTab === 'more' && moreSubTab === 'users'))
+                  ? 'bg-purple-600 text-white shadow-lg'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+              }`}
+            >
+              <Users className="w-4 h-4 text-purple-300" />
+              <span>الزبائن والمستخدمون 👥</span>
+            </button>
+            <button
+              onClick={() => { setActiveSubTab('more'); setMoreSubTab('invoices'); }}
+              className={`flex-1 min-w-[120px] py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                (activeSubTab === 'invoices' || (activeSubTab === 'more' && moreSubTab === 'invoices'))
+                  ? 'bg-blue-600 text-white shadow-lg'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+              }`}
+            >
+              <Receipt className="w-4 h-4" />
+              <span>الفواتير والـ PDF</span>
+            </button>
+            <button
+              onClick={() => { setActiveSubTab('more'); setMoreSubTab('offers'); }}
+              className={`flex-1 min-w-[120px] py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                (activeSubTab === 'offers' || (activeSubTab === 'more' && moreSubTab === 'offers'))
+                  ? 'bg-rose-600 text-white shadow-lg'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+              }`}
+            >
+              <Tag className="w-4 h-4" />
+              <span>العروض والخصومات</span>
+            </button>
+            <button
+              onClick={() => { setActiveSubTab('more'); setMoreSubTab('branches'); }}
+              className={`flex-1 min-w-[120px] py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                (activeSubTab === 'branches' || (activeSubTab === 'more' && moreSubTab === 'branches'))
+                  ? 'bg-indigo-600 text-white shadow-lg'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+              }`}
+            >
+              <Building2 className="w-4 h-4" />
+              <span>فروع المركز</span>
+            </button>
+            <button
+              onClick={() => { setActiveSubTab('more'); setMoreSubTab('staff'); }}
+              className={`flex-1 min-w-[120px] py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                (activeSubTab === 'staff' || (activeSubTab === 'more' && moreSubTab === 'staff'))
+                  ? 'bg-amber-600 text-white shadow-lg'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+              }`}
+            >
+              <UserCheck className="w-4 h-4" />
+              <span>الموظفون والكادر</span>
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {invoices.map((inv) => (
-              <div key={inv.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-                <div className="flex justify-between items-center border-b border-slate-800 pb-2">
-                  <span className="font-bold text-blue-400 text-xs">#{inv.invoiceNumber}</span>
-                  <span className="text-xs text-slate-400">{new Date(inv.createdAt).toLocaleDateString('ar-IQ')}</span>
-                </div>
-                <div className="text-xs text-slate-300">الزبون: <strong className="text-white">{inv.customerName}</strong></div>
-                <div className="text-lg font-black text-emerald-400">{formatIQD(inv.totalIQD)}</div>
-
-                <div className="pt-2 border-t border-slate-800 space-y-1.5">
-                  <div className="text-[11px] text-slate-400 font-bold">خيارات الطباعة المتاحة:</div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <button
-                      onClick={() => printInvoicePDF(inv, 'A4')}
-                      className="bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-300 font-bold text-[11px] py-2 px-1 rounded-xl transition-all flex items-center justify-center gap-1"
-                      title="طباعة A4 قياسية"
-                    >
-                      <Printer className="w-3.5 h-3.5" />
-                      <span>ورق A4</span>
-                    </button>
-
-                    <button
-                      onClick={() => printThermalReceipt88mm(inv)}
-                      className="bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 font-bold text-[11px] py-2 px-1 rounded-xl transition-all flex items-center justify-center gap-1"
-                      title="طباعة وصل حراري 88 ملم POS"
-                    >
-                      <Printer className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>حراري 88mm</span>
-                    </button>
-
-                    <button
-                      onClick={() => printThermalReceipt44mm(inv)}
-                      className="bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 text-purple-300 font-bold text-[11px] py-2 px-1 rounded-xl transition-all flex items-center justify-center gap-1"
-                      title="طباعة وصل حراري مصغر 44 ملم"
-                    >
-                      <Printer className="w-3.5 h-3.5 text-purple-400" />
-                      <span>حراري 44mm</span>
-                    </button>
-                  </div>
+          {/* SUBTAB 3: INVOICES PDF & REPORTS */}
+          {(activeSubTab === 'invoices' || (activeSubTab === 'more' && moreSubTab === 'invoices')) && (
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3">
+                <h3 className="text-lg font-black text-white">التقارير المالية وسجل الفواتير وطباعة الـ PDF</h3>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setActiveSubTab('users')}
+                    className="bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs px-4 py-2 rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-purple-600/20 cursor-pointer"
+                  >
+                    <Users className="w-4 h-4" />
+                    <span>إدارة المستخدمين 👥</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setInvoicePrintFormat('A4');
+                      setInvCustomerName('');
+                      setInvCustomerPhone('');
+                      setInvItemDesc('');
+                      setInvItemPrice(0);
+                      setInvItemQty(1);
+                      setShowInvoiceModal(true);
+                    }}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-4 py-2 rounded-xl flex items-center gap-2 cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>فاتورة جديدة PDF</span>
+                  </button>
                 </div>
               </div>
-            ))}
-          </div>
-        </div>
-      )}
 
-      {/* SUBTAB 4: BRANCHES */}
-      {activeSubTab === 'branches' && (
-        <div className="space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="text-lg font-black text-white">فروع المركز ({branches.length})</h3>
-            <button
-              onClick={() => {
-                setEditingBranchId(null);
-                setBranchName('');
-                setBranchCity(currentShop?.city || 'بغداد');
-                setBranchAddress('');
-                setBranchPhone('');
-                setBranchIsMain(false);
-                setShowBranchModal(true);
-              }}
-              className="bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              <span>إضافة فرع جديد</span>
-            </button>
-          </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {invoices.map((inv) => (
+                  <div key={inv.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+                    <div className="flex justify-between items-center border-b border-slate-800 pb-2">
+                      <span className="font-bold text-blue-400 text-xs">#{inv.invoiceNumber}</span>
+                      <span className="text-xs text-slate-400">{new Date(inv.createdAt).toLocaleDateString('ar-IQ')}</span>
+                    </div>
+                    <div className="text-xs text-slate-300">الزبون: <strong className="text-white">{inv.customerName}</strong></div>
+                    <div className="text-lg font-black text-emerald-400">{formatIQD(inv.totalIQD)}</div>
 
-          {branches.length === 0 ? (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-slate-400">
-              لا توجد فروع مضافة حالياً. أضف الفرع الأول لمركزك الآن!
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {branches.map((b) => (
-                <div 
-                  key={b.id} 
-                  className={`bg-slate-900 border rounded-2xl p-5 space-y-3 relative ${
-                    b.isMain ? 'border-blue-500/40' : 'border-slate-800'
-                  }`}
-                >
-                  {b.isMain && (
-                    <span className="bg-blue-600 text-white font-bold text-[10px] px-2.5 py-0.5 rounded-full absolute top-4 left-4">
-                      الفرع الرئيسي
-                    </span>
-                  )}
-                  
-                  <div className="space-y-1">
-                    <h4 className="font-bold text-white text-base">{b.name}</h4>
-                    <p className="text-xs text-slate-400">{b.city} - {b.address}</p>
-                    <p className="text-xs text-emerald-400 font-mono font-bold">{b.phone}</p>
+                    <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                      <div className="text-[11px] text-slate-400 font-bold">خيارات الطباعة المتاحة:</div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          onClick={() => printInvoicePDF(inv, 'A4')}
+                          className="bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-300 font-bold text-[11px] py-2 px-1 rounded-xl transition-all flex items-center justify-center gap-1"
+                          title="طباعة A4 قياسية"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>ورق A4</span>
+                        </button>
+
+                        <button
+                          onClick={() => printThermalReceipt88mm(inv)}
+                          className="bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 font-bold text-[11px] py-2 px-1 rounded-xl transition-all flex items-center justify-center gap-1"
+                          title="طباعة وصل حراري 88 ملم POS"
+                        >
+                          <Printer className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>حراري 88mm</span>
+                        </button>
+
+                        <button
+                          onClick={() => printThermalReceipt44mm(inv)}
+                          className="bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 text-purple-300 font-bold text-[11px] py-2 px-1 rounded-xl transition-all flex items-center justify-center gap-1"
+                          title="طباعة وصل حراري مصغر 44 ملم"
+                        >
+                          <Printer className="w-3.5 h-3.5 text-purple-400" />
+                          <span>حراري 44mm</span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
-
-                  <div className="flex items-center gap-2 pt-2 border-t border-slate-800/60 text-xs">
-                    {!b.isMain && (
-                      <button
-                        onClick={() => handleSetMainBranch(b.id)}
-                        className="text-blue-400 hover:text-blue-300 font-bold ml-auto"
-                      >
-                        تعيين كرئيسي
-                      </button>
-                    )}
-                    <button
-                      onClick={() => handleEditBranch(b)}
-                      className={`text-slate-300 hover:text-white font-semibold ${b.isMain ? 'ml-auto' : ''}`}
-                    >
-                      تعديل
-                    </button>
-                    <span className="text-slate-600">|</span>
-                    <button
-                      onClick={() => handleDeleteBranch(b.id)}
-                      className="text-red-400 hover:text-red-300 font-semibold"
-                    >
-                      حذف
-                    </button>
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           )}
-        </div>
-      )}
 
-      {/* SUBTAB 5: STAFF */}
-      {activeSubTab === 'staff' && (
-        <div className="space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="text-lg font-black text-white">إدارة الموظفين والفنيين والصلاحيات</h3>
-            <button
-              onClick={() => setShowStaffModal(true)}
-              className="bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              <span>إضافة موظف جديد</span>
-            </button>
-          </div>
+          {/* SUBTAB 4: BRANCHES */}
+          {(activeSubTab === 'branches' || (activeSubTab === 'more' && moreSubTab === 'branches')) && (
+            <div className="space-y-4">
+              <div className="flex justify-between items-center">
+                <h3 className="text-lg font-black text-white">فروع المركز ({branches.length})</h3>
+                <button
+                  onClick={() => {
+                    setEditingBranchId(null);
+                    setBranchName('');
+                    setBranchCity(currentShop?.city || 'بغداد');
+                    setBranchAddress('');
+                    setBranchPhone('');
+                    setBranchIsMain(false);
+                    setShowBranchModal(true);
+                  }}
+                  className="bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>إضافة فرع جديد</span>
+                </button>
+              </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {staffList.map((st) => (
-              <div key={st.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2">
-                <h4 className="font-bold text-white text-base">{st.name}</h4>
-                <div className="text-xs text-blue-400 font-semibold">{st.roleTitle}</div>
-                <p className="text-xs text-slate-400">{st.email} | {st.phone}</p>
-                <div className="flex gap-1.5 pt-2">
-                  {st.permissions.map((p, i) => (
-                    <span key={i} className="bg-slate-800 text-slate-300 text-[10px] px-2 py-0.5 rounded border border-slate-700">
-                      صلاحية: {p}
-                    </span>
+              {branches.length === 0 ? (
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-slate-400">
+                  لا توجد فروع مضافة حالياً. أضف الفرع الأول لمركزك الآن!
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {branches.map((b) => (
+                    <div 
+                      key={b.id} 
+                      className={`bg-slate-900 border rounded-2xl p-5 space-y-3 relative ${
+                        b.isMain ? 'border-blue-500/40' : 'border-slate-800'
+                      }`}
+                    >
+                      {b.isMain && (
+                        <span className="bg-blue-600 text-white font-bold text-[10px] px-2.5 py-0.5 rounded-full absolute top-4 left-4">
+                          الفرع الرئيسي
+                        </span>
+                      )}
+                      
+                      <div className="space-y-1">
+                        <h4 className="font-bold text-white text-base">{b.name}</h4>
+                        <p className="text-xs text-slate-400">{b.city} - {b.address}</p>
+                        <p className="text-xs text-emerald-400 font-mono font-bold">{b.phone}</p>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-2 border-t border-slate-800/60 text-xs">
+                        {!b.isMain && (
+                          <button
+                            onClick={() => handleSetMainBranch(b.id)}
+                            className="text-blue-400 hover:text-blue-300 font-bold ml-auto"
+                          >
+                            تعيين كرئيسي
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleEditBranch(b)}
+                          className={`text-slate-300 hover:text-white font-semibold ${b.isMain ? 'ml-auto' : ''}`}
+                        >
+                          تعديل
+                        </button>
+                        <span className="text-slate-600">|</span>
+                        <button
+                          onClick={() => handleDeleteBranch(b.id)}
+                          className="text-red-400 hover:text-red-300 font-semibold"
+                        >
+                          حذف
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* SUBTAB: USERS MANAGEMENT */}
+          {(activeSubTab === 'users' || (activeSubTab === 'more' && moreSubTab === 'users')) && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+                <div>
+                  <h3 className="text-xl font-black text-white flex items-center gap-2">
+                    <Users className="w-6 h-6 text-purple-400" />
+                    <span>إدارة المستخدمين والزبائن والكادر</span>
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-1">التحكم بكافة حسابات العملاء، الفنيين، والموظفين المسجلين في النظام</p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setShowStaffModal(true)}
+                    className="bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs px-4 py-2.5 rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-purple-600/20 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>إضافة موظف / فني جديد</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* User Role Filter & Search */}
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div className="relative w-full sm:w-80">
+                  <Search className="w-4 h-4 text-slate-500 absolute right-3.5 top-3" />
+                  <input
+                    type="text"
+                    placeholder="ابحث بالاسم، البريد أو الهاتف..."
+                    value={userSearchQuery}
+                    onChange={(e) => setUserSearchQuery(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-800 rounded-xl pr-10 pl-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-purple-500"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2 overflow-x-auto w-full sm:w-auto pb-1">
+                  {[
+                    { id: 'all', label: 'جميع المستخدمين' },
+                    { id: 'customer', label: 'الزبائن' },
+                    { id: 'staff', label: 'الموظفين والفنيين' },
+                    { id: 'owner', label: 'أصحاب المحلات' },
+                  ].map((filter) => (
+                    <button
+                      key={filter.id}
+                      onClick={() => setUserRoleFilter(filter.id as any)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                        userRoleFilter === filter.id
+                          ? 'bg-purple-600 text-white shadow-md shadow-purple-600/20'
+                          : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {filter.label}
+                    </button>
                   ))}
                 </div>
               </div>
-            ))}
-          </div>
-        </div>
-      )}
 
-      {/* SUBTAB 6: OFFERS */}
-      {activeSubTab === 'offers' && (
-        <div className="space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="text-lg font-black text-white">إدارة العروض الترويجية والخصومات لمتجرك</h3>
-            <button
-              onClick={() => {
-                setEditingOfferId(null);
-                setOfferTitle('');
-                setOfferDesc('');
-                setOfferDiscount(20);
-                setOfferCode('');
-                setShowOfferModal(true);
-              }}
-              className="bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-lg shadow-rose-600/20"
-            >
-              <Plus className="w-4 h-4" />
-              <span>إضافة عرض جديد</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {offersList.map((off) => (
-              <div key={off.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden flex flex-col justify-between shadow-xl">
-                <div>
-                  <div className="h-40 relative bg-slate-950">
-                    <img src={off.bannerUrl} alt={off.title} className="w-full h-full object-cover" />
-                    <span className="absolute top-3 left-3 bg-rose-600 text-white font-black text-xs px-3 py-1 rounded-full shadow-lg">
-                      خصم {off.discountPercentage}%
-                    </span>
-                  </div>
-
-                  <div className="p-4 space-y-2">
-                    <h3 className="font-bold text-white text-base">{off.title}</h3>
-                    <p className="text-xs text-slate-400 line-clamp-2">{off.description}</p>
-                    {off.code && (
-                      <div className="text-xs font-mono bg-slate-950 p-2 rounded-xl text-amber-400 font-bold text-center border border-slate-800">
-                        كود الخصم: {off.code}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="p-3.5 bg-slate-950/60 border-t border-slate-800 flex items-center justify-between text-xs">
-                  <span className="text-slate-500">ينتهي: {off.validUntil}</span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => {
-                        setEditingOfferId(off.id);
-                        setOfferTitle(off.title);
-                        setOfferDesc(off.description);
-                        setOfferDiscount(off.discountPercentage);
-                        setOfferCode(off.code || '');
-                        setShowOfferModal(true);
-                      }}
-                      className="p-1.5 bg-slate-800 hover:bg-slate-700 text-blue-400 rounded-lg"
-                      title="تعديل"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={() => handleDeleteOffer(off.id, off.title)}
-                      className="p-1.5 bg-slate-800 hover:bg-slate-700 text-red-400 rounded-lg"
-                      title="حذف"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+              {/* Users Table */}
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-right text-xs">
+                    <thead className="bg-slate-950 text-slate-400 border-b border-slate-800 font-bold">
+                      <tr>
+                        <th className="p-3.5">المستخدم</th>
+                        <th className="p-3.5">البريد الإلكتروني</th>
+                        <th className="p-3.5">رقم الهاتف</th>
+                        <th className="p-3.5">نوع الحساب</th>
+                        <th className="p-3.5 text-center">الحالة</th>
+                        <th className="p-3.5 text-center">الإجراءات</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {usersList
+                        .filter((u) => {
+                          const matchesSearch =
+                            !userSearchQuery ||
+                            u.displayName?.toLowerCase().includes(userSearchQuery.toLowerCase()) ||
+                            u.email?.toLowerCase().includes(userSearchQuery.toLowerCase()) ||
+                            u.phoneNumber?.includes(userSearchQuery);
+                          const matchesRole =
+                            userRoleFilter === 'all' ||
+                            (userRoleFilter === 'staff' ? u.role === 'staff' || u.role === 'tech' : u.role === userRoleFilter);
+                          return matchesSearch && matchesRole;
+                        })
+                        .map((u) => (
+                          <tr key={u.uid} className="hover:bg-slate-800/40 transition-colors">
+                            <td className="p-3.5 font-bold text-white flex items-center gap-3">
+                              <div className="w-9 h-9 rounded-xl bg-purple-600/20 border border-purple-500/30 flex items-center justify-center text-purple-300 font-bold shrink-0 overflow-hidden">
+                                {u.photoURL ? (
+                                  <img src={u.photoURL} alt={u.displayName} className="w-full h-full object-cover" />
+                                ) : (
+                                  u.displayName?.charAt(0) || 'U'
+                                )}
+                              </div>
+                              <div>
+                                <span className="font-bold text-white block">{u.displayName || 'مستخدم بدون اسم'}</span>
+                                <span className="text-[10px] text-slate-500">ID: {u.uid.slice(0, 8)}...</span>
+                              </div>
+                            </td>
+                            <td className="p-3.5 text-slate-300 font-mono text-[11px]">{u.email || 'غير توفر'}</td>
+                            <td className="p-3.5 font-mono text-emerald-400">{u.phoneNumber || 'غير مسجل'}</td>
+                            <td className="p-3.5">
+                              <span
+                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                                  u.role === 'admin'
+                                    ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                                    : u.role === 'owner'
+                                    ? 'bg-blue-500/20 text-blue-300 border-blue-500/30'
+                                    : u.role === 'staff'
+                                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                                    : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                                }`}
+                              >
+                                {u.role === 'admin'
+                                  ? 'مالك النظام'
+                                  : u.role === 'owner'
+                                  ? 'صاحب محل'
+                                  : u.role === 'staff'
+                                  ? 'موظف فني'
+                                  : 'زبون'}
+                              </span>
+                            </td>
+                            <td className="p-3.5 text-center">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  u.status === 'suspended'
+                                    ? 'bg-red-500/20 text-red-400 border border-red-500/30'
+                                    : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                                }`}
+                              >
+                                {u.status === 'suspended' ? 'معطل' : 'نشط'}
+                              </span>
+                            </td>
+                            <td className="p-3.5 text-center">
+                              <div className="flex items-center justify-center gap-2">
+                                <button
+                                  onClick={async () => {
+                                    const newStatus = u.status === 'suspended' ? 'active' : 'suspended';
+                                    await updateFirestoreUserProfile(u.uid, { status: newStatus });
+                                    MockDataService.updateUser(u.uid, { status: newStatus });
+                                    setUsersList((prev) =>
+                                      prev.map((usr) => (usr.uid === u.uid ? { ...usr, status: newStatus } : usr))
+                                    );
+                                  }}
+                                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all border cursor-pointer ${
+                                    u.status === 'suspended'
+                                      ? 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border-emerald-500/30'
+                                      : 'bg-amber-600/20 hover:bg-amber-600/30 text-amber-400 border-amber-500/30'
+                                  }`}
+                                >
+                                  {u.status === 'suspended' ? 'تفعيل' : 'تعطيل'}
+                                </button>
+                                {u.role !== 'admin' && (
+                                  <button
+                                    onClick={() => {
+                                      setConfirmModal({
+                                        isOpen: true,
+                                        title: 'حذف المستخدم',
+                                        message: `هل أنت متأكد من حذف المستخدم "${u.displayName}" نهائياً؟`,
+                                        onConfirm: async () => {
+                                          await deleteUserFromFirestore(u.uid);
+                                          MockDataService.deleteUser(u.uid);
+                                          setUsersList((prev) => prev.filter((usr) => usr.uid !== u.uid));
+                                          setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+                                        },
+                                      });
+                                    }}
+                                    className="p-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 rounded-lg transition-all cursor-pointer"
+                                    title="حذف المستخدم"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
-            ))}
-          </div>
+            </div>
+          )}
+          {(activeSubTab === 'staff' || (activeSubTab === 'more' && moreSubTab === 'staff')) && (
+            <div className="space-y-4">
+              <div className="flex justify-between items-center">
+                <h3 className="text-lg font-black text-white">إدارة الموظفين والفنيين والصلاحيات</h3>
+                <button
+                  onClick={() => setShowStaffModal(true)}
+                  className="bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>إضافة موظف جديد</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {staffList.map((st) => (
+                  <div key={st.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2">
+                    <h4 className="font-bold text-white text-base">{st.name}</h4>
+                    <div className="text-xs text-blue-400 font-semibold">{st.roleTitle}</div>
+                    <p className="text-xs text-slate-400">{st.email} | {st.phone}</p>
+                    <div className="flex gap-1.5 pt-2">
+                      {st.permissions.map((p, i) => (
+                        <span key={i} className="bg-slate-800 text-slate-300 text-[10px] px-2 py-0.5 rounded border border-slate-700">
+                          صلاحية: {p}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* SUBTAB 6: OFFERS */}
+          {(activeSubTab === 'offers' || (activeSubTab === 'more' && moreSubTab === 'offers')) && (
+            <div className="space-y-4">
+              <div className="flex justify-between items-center">
+                <h3 className="text-lg font-black text-white">إدارة العروض الترويجية والخصومات لمتجرك</h3>
+                <button
+                  onClick={() => {
+                    setEditingOfferId(null);
+                    setOfferTitle('');
+                    setOfferDesc('');
+                    setOfferDiscount(20);
+                    setOfferCode('');
+                    setShowOfferModal(true);
+                  }}
+                  className="bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-lg shadow-rose-600/20"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>إضافة عرض جديد</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {offersList.map((off) => (
+                  <div key={off.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden flex flex-col justify-between shadow-xl">
+                    <div>
+                      <div className="h-40 relative bg-slate-950">
+                        <img src={off.bannerUrl} alt={off.title} className="w-full h-full object-cover" />
+                        <span className="absolute top-3 left-3 bg-rose-600 text-white font-black text-xs px-3 py-1 rounded-full shadow-lg">
+                          خصم {off.discountPercentage}%
+                        </span>
+                      </div>
+
+                      <div className="p-4 space-y-2">
+                        <h3 className="font-bold text-white text-base">{off.title}</h3>
+                        <p className="text-xs text-slate-400 line-clamp-2">{off.description}</p>
+                        {off.code && (
+                          <div className="text-xs font-mono bg-slate-950 p-2 rounded-xl text-amber-400 font-bold text-center border border-slate-800">
+                            كود الخصم: {off.code}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="p-3.5 bg-slate-950/60 border-t border-slate-800 flex items-center justify-between text-xs">
+                      <span className="text-slate-500">ينتهي: {off.validUntil}</span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => {
+                            setEditingOfferId(off.id);
+                            setOfferTitle(off.title);
+                            setOfferDesc(off.description);
+                            setOfferDiscount(off.discountPercentage);
+                            setOfferCode(off.code || '');
+                            setShowOfferModal(true);
+                          }}
+                          className="p-1.5 bg-slate-800 hover:bg-slate-700 text-blue-400 rounded-lg"
+                          title="تعديل"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteOffer(off.id, off.title)}
+                          className="p-1.5 bg-slate-800 hover:bg-slate-700 text-red-400 rounded-lg"
+                          title="حذف"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -2230,6 +2744,16 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
                 </div>
               </div>
 
+              {selectedTicket.status === 'awaiting_approval' && (
+                <div className="bg-amber-950/40 border border-amber-500/40 text-amber-300 p-3 rounded-xl text-xs flex items-start gap-2">
+                  <Clock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold block text-white mb-0.5">في انتظار رد الزبون:</span>
+                    <span>تم إرسال تكلفة الصيانة والخدمات إلى الزبون وهو بانتظار الموافقة أو الرفض. لا يمكن البدء بالصيانة إلا بعد موافقة الزبون.</span>
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="block text-slate-300 mb-1">حالة الطلب والصيانة</label>
                 <select
@@ -2237,14 +2761,20 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
                   onChange={(e) => setTicketStatus(e.target.value as any)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white font-bold"
                 >
-                  <option value="pending_owner_approval">بانتظار موافقة صاحب المحل</option>
+                  <option value="pending_owner_approval">بانتظار موافقة صاحب المحل وتحديد التكلفة</option>
                   <option value="received">تم القبول والاستلام</option>
                   <option value="inspecting">قيد الفحص وتحديد الخدمات والتكلفة</option>
-                  <option value="awaiting_approval">بانتظار موافقة العميل على التكلفة</option>
-                  <option value="repairing">قيد الإصلاح والتركيب</option>
-                  <option value="ready">جاهز للتسليم النهائي</option>
-                  <option value="delivered">تم التسليم للزبون بنجاح</option>
-                  <option value="rejected">مرفوض من قِبل المالك</option>
+                  <option value="awaiting_approval">بانتظار موافقة العميل على التكلفة (في انتظار رد الزبون)</option>
+                  <option value="repairing" disabled={selectedTicket.status === 'awaiting_approval'}>
+                    قيد الإصلاح والتركيب {selectedTicket.status === 'awaiting_approval' ? '(يتطلب موافقة الزبون أولاً)' : ''}
+                  </option>
+                  <option value="ready" disabled={selectedTicket.status === 'awaiting_approval'}>
+                    جاهز للتسليم النهائي {selectedTicket.status === 'awaiting_approval' ? '(يتطلب موافقة الزبون أولاً)' : ''}
+                  </option>
+                  <option value="delivered" disabled={selectedTicket.status === 'awaiting_approval'}>
+                    تم التسليم للزبون بنجاح {selectedTicket.status === 'awaiting_approval' ? '(يتطلب موافقة الزبون أولاً)' : ''}
+                  </option>
+                  <option value="rejected">مرفوض من قِبل المالك / الزبون</option>
                 </select>
               </div>
 
@@ -2739,6 +3269,62 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
         onConfirm={confirmModal.onConfirm}
         onClose={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
       />
+
+      {/* Fixed Bottom Navigation Bar for Owner Dashboard */}
+      <div className="fixed bottom-0 left-0 right-0 z-40 bg-[#0a0f1d]/95 backdrop-blur-lg border-t border-slate-800/80 px-3 py-2 flex items-center justify-around text-xs">
+        <button
+          onClick={() => setActiveSubTab('overview')}
+          className={`flex flex-col items-center gap-1 transition-colors ${activeSubTab === 'overview' ? 'text-blue-500 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+        >
+          <Home className="w-5 h-5" />
+          <span className="text-[11px]">الرئيسية</span>
+        </button>
+
+        <button
+          onClick={() => setActiveSubTab('products')}
+          className={`flex flex-col items-center gap-1 transition-colors ${activeSubTab === 'products' ? 'text-blue-500 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+        >
+          <Package className="w-5 h-5" />
+          <span className="text-[11px]">المنتجات</span>
+        </button>
+
+        <button
+          onClick={() => setActiveSubTab('orders')}
+          className={`flex flex-col items-center gap-1 transition-colors ${activeSubTab === 'orders' ? 'text-blue-500 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+        >
+          <ShoppingBag className="w-5 h-5" />
+          <span className="text-[11px]">الطلبات</span>
+        </button>
+
+        <button
+          onClick={() => setActiveSubTab('maintenance')}
+          className={`flex flex-col items-center gap-1 relative transition-colors ${activeSubTab === 'maintenance' ? 'text-blue-500 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+        >
+          <Wrench className="w-5 h-5" />
+          {tickets.filter(t => t.status === 'pending_owner_approval').length > 0 && (
+            <span className="absolute -top-1 right-2 bg-red-500 text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center animate-pulse">
+              {tickets.filter(t => t.status === 'pending_owner_approval').length}
+            </span>
+          )}
+          <span className="text-[11px]">الصيانة</span>
+        </button>
+
+        <button
+          onClick={() => { setActiveSubTab('more'); setMoreSubTab('users'); }}
+          className={`flex flex-col items-center gap-1 transition-colors cursor-pointer ${activeSubTab === 'users' || (activeSubTab === 'more' && moreSubTab === 'users') ? 'text-purple-400 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+        >
+          <Users className="w-5 h-5" />
+          <span className="text-[11px]">المستخدمين</span>
+        </button>
+
+        <button
+          onClick={() => setActiveSubTab('more')}
+          className={`flex flex-col items-center gap-1 transition-colors cursor-pointer ${activeSubTab === 'more' || activeSubTab === 'invoices' || activeSubTab === 'offers' || activeSubTab === 'branches' || activeSubTab === 'staff' ? 'text-blue-500 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+        >
+          <MoreHorizontal className="w-5 h-5" />
+          <span className="text-[11px]">المزيد</span>
+        </button>
+      </div>
     </div>
   );
 };

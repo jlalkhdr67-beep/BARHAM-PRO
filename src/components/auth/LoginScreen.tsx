@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Store,
   Mail,
@@ -16,10 +16,13 @@ import {
   ChevronLeft,
   Camera,
   Image as ImageIcon,
-  Crown
+  Crown,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { useAuth, MockConfirmationResult } from '../../context/AuthContext';
 import { UserRole } from '../../types';
+import { IRAQI_GOVERNORATES } from '../../utils/governorates';
 
 export const LoginScreen: React.FC = () => {
   const {
@@ -38,6 +41,7 @@ export const LoginScreen: React.FC = () => {
   // Login & Customer Form Fields
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -63,6 +67,14 @@ export const LoginScreen: React.FC = () => {
   const [message, setMessage] = useState('');
   const [shopSubmittedNotice, setShopSubmittedNotice] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const notice = localStorage.getItem('barham_auth_notice');
+    if (notice) {
+      setError(notice);
+      localStorage.removeItem('barham_auth_notice');
+    }
+  }, []);
 
   const resetAlerts = () => {
     setError('');
@@ -218,39 +230,39 @@ export const LoginScreen: React.FC = () => {
       <div className="absolute bottom-1/4 -left-20 w-96 h-96 bg-purple-600/15 rounded-full blur-3xl pointer-events-none"></div>
 
       {/* Main Container */}
-      <div className="w-full max-w-md bg-slate-900/90 border border-slate-800 backdrop-blur-xl rounded-3xl p-6 sm:p-8 shadow-2xl relative z-10 my-6">
+      <div className="w-full max-w-sm bg-[#060a12] sm:bg-[#080e1b] border border-slate-800/80 backdrop-blur-2xl rounded-3xl p-6 sm:p-7 shadow-2xl relative z-10 my-4">
         
         {/* BRAND LOGO & HEADER */}
-        <div className="text-center mb-5">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-blue-600 to-cyan-500 mx-auto flex items-center justify-center text-white mb-3 shadow-2xl shadow-blue-500/30 border border-blue-400/30">
-            <Store className="w-8 h-8" />
+        <div className="text-center mb-6">
+          <div className="w-16 h-16 rounded-2xl bg-blue-600 flex items-center justify-center text-white mx-auto mb-3 shadow-lg shadow-blue-600/30">
+            <Store className="w-8 h-8 text-white" />
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-white tracking-wide">Barham Pro</h1>
-          <p className="text-xs text-blue-400 font-bold mt-1">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-wide">
+            Barham <span className="text-blue-500">Pro</span>
+          </h1>
+          <p className="text-xs text-slate-400 font-bold mt-1.5">
             منصة صيانة الهواتف والمحلات الأولى في العراق
           </p>
         </div>
 
-
-
         {/* ALERTS & MESSAGES */}
         {error && (
-          <div className="mb-4 p-3.5 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex items-center gap-2.5">
+          <div className="mb-4 p-3 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex items-center gap-2.5">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
         {message && (
-          <div className="mb-4 p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-2.5">
+          <div className="mb-4 p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-2.5">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{message}</span>
           </div>
         )}
 
         {shopSubmittedNotice && (
-          <div className="mb-4 p-4 rounded-2xl bg-blue-600/20 border border-blue-500/40 text-blue-200 text-xs space-y-1.5">
-            <div className="flex items-center gap-2 font-black text-sm text-white">
+          <div className="mb-4 p-3.5 rounded-2xl bg-blue-600/20 border border-blue-500/40 text-blue-200 text-xs space-y-1.5">
+            <div className="flex items-center gap-2 font-bold text-xs text-white">
               <Sparkles className="w-4 h-4 text-blue-400" />
               <span>تم إرسال طلب الانضمام!</span>
             </div>
@@ -262,19 +274,19 @@ export const LoginScreen: React.FC = () => {
 
         {/* ACCOUNT TYPE SELECTOR IN REGISTER MODE */}
         {mode === 'register' && (
-          <div className="mb-6">
+          <div className="mb-5">
             <label className="block text-xs font-bold text-slate-300 mb-2">اختر نوع الحساب المراد إنشاؤه:</label>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => {
                   setRegisterType('customer');
                   resetAlerts();
                 }}
-                className={`py-3 px-3 rounded-2xl border text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+                className={`py-2.5 px-3 rounded-xl border text-xs font-bold transition-all flex items-center justify-center gap-2 ${
                   registerType === 'customer'
                     ? 'bg-blue-600/20 border-blue-500 text-white shadow-lg shadow-blue-600/20'
-                    : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:bg-slate-800'
+                    : 'bg-[#0b1220] border-slate-800 text-slate-400 hover:bg-slate-800'
                 }`}
               >
                 <User className="w-4 h-4 text-blue-400" />
@@ -287,10 +299,10 @@ export const LoginScreen: React.FC = () => {
                   setRegisterType('owner');
                   resetAlerts();
                 }}
-                className={`py-3 px-3 rounded-2xl border text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+                className={`py-2.5 px-3 rounded-xl border text-xs font-bold transition-all flex items-center justify-center gap-2 ${
                   registerType === 'owner'
                     ? 'bg-purple-600/20 border-purple-500 text-white shadow-lg shadow-purple-600/20'
-                    : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:bg-slate-800'
+                    : 'bg-[#0b1220] border-slate-800 text-slate-400 hover:bg-slate-800'
                 }`}
               >
                 <Store className="w-4 h-4 text-purple-400" />
@@ -308,7 +320,7 @@ export const LoginScreen: React.FC = () => {
             {mode === 'login' && (
               <>
                 <div>
-                  <label className="block text-xs text-slate-300 mb-1 font-bold">البريد الإلكتروني</label>
+                  <label className="block text-xs text-slate-300 mb-1.5 font-bold text-right">البريد الإلكتروني</label>
                   <div className="relative">
                     <input
                       type="email"
@@ -316,35 +328,42 @@ export const LoginScreen: React.FC = () => {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="example@barhampro.iq"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-2xl py-3 pr-11 pl-4 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                      className="w-full bg-[#0b1325] border border-slate-800/90 rounded-2xl py-3 pr-11 pl-4 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition-all dir-ltr text-right"
                     />
                     <Mail className="w-4 h-4 text-slate-500 absolute right-4 top-3.5" />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs text-slate-300 mb-1 font-bold">كلمة المرور</label>
+                  <label className="block text-xs text-slate-300 mb-1.5 font-bold text-right">كلمة المرور</label>
                   <div className="relative">
                     <input
-                      type="password"
+                      type={showPassword ? 'text' : 'password'}
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-2xl py-3 pr-11 pl-4 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                      className="w-full bg-[#0b1325] border border-slate-800/90 rounded-2xl py-3 pr-11 pl-11 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition-all"
                     />
                     <Lock className="w-4 h-4 text-slate-500 absolute right-4 top-3.5" />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute left-4 top-3.5 text-slate-500 hover:text-slate-300 transition-colors"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
                   </div>
                 </div>
 
                 {/* Remember & Forgot Password */}
-                <div className="flex justify-between items-center text-xs pt-1">
-                  <label className="flex items-center gap-2 text-slate-300 cursor-pointer select-none">
+                <div className="flex justify-between items-center text-xs pt-0.5">
+                  <label className="flex items-center gap-2 text-slate-300 cursor-pointer select-none font-bold">
                     <input
                       type="checkbox"
                       checked={rememberMe}
                       onChange={(e) => setRememberMe(e.target.checked)}
-                      className="rounded border-slate-700 bg-slate-950 text-blue-600 focus:ring-blue-500"
+                      className="w-4 h-4 rounded border-slate-700 bg-blue-600 text-white focus:ring-blue-500 accent-blue-600"
                     />
                     <span>تذكرني</span>
                   </label>
@@ -523,18 +542,17 @@ export const LoginScreen: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="block text-xs text-slate-300 mb-1 font-bold">المدينة</label>
+                    <label className="block text-xs text-slate-300 mb-1 font-bold">المحافظة</label>
                     <select
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
                       className="w-full bg-slate-950 border border-slate-800 rounded-2xl p-3 text-xs text-white focus:outline-none"
                     >
-                      <option value="بغداد">بغداد</option>
-                      <option value="أربيل">أربيل</option>
-                      <option value="البصرة">البصرة</option>
-                      <option value="النجف الأشرف">النجف الأشرف</option>
-                      <option value="كربلاء المقدسة">كربلاء المقدسة</option>
-                      <option value="الموصل">الموصل</option>
+                      {IRAQI_GOVERNORATES.map((gov) => (
+                        <option key={gov} value={gov}>
+                          {gov}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
@@ -644,10 +662,10 @@ export const LoginScreen: React.FC = () => {
             <button
               type="submit"
               disabled={loading}
-              className={`w-full text-white font-bold py-3.5 rounded-2xl shadow-xl transition-all text-xs sm:text-sm flex items-center justify-center gap-2 ${
+              className={`w-full text-white font-bold py-3.5 rounded-2xl shadow-lg transition-all text-xs sm:text-sm flex items-center justify-center gap-2 ${
                 mode === 'register' && registerType === 'owner'
                   ? 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 shadow-purple-600/25'
-                  : 'bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 shadow-blue-600/25'
+                  : 'bg-blue-600 hover:bg-blue-500 shadow-blue-600/30'
               }`}
             >
               {loading ? (
@@ -660,13 +678,13 @@ export const LoginScreen: React.FC = () => {
                 </span>
               ) : (
                 <>
+                  <ArrowRight className="w-4 h-4 rotate-180" />
                   <span>
                     {mode === 'login' && 'تسجيل الدخول'}
                     {mode === 'register' && registerType === 'customer' && 'إنشاء حساب زبون'}
                     {mode === 'register' && registerType === 'owner' && 'تقديم طلب انضمام المحل'}
                     {mode === 'forgot' && 'إرسال رابط الاستعادة'}
                   </span>
-                  <ArrowRight className="w-4 h-4 rotate-180" />
                 </>
               )}
             </button>
@@ -686,7 +704,7 @@ export const LoginScreen: React.FC = () => {
                     value={phoneNumber}
                     onChange={(e) => setPhoneNumber(e.target.value)}
                     placeholder="07701234567"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-2xl py-3 pr-11 pl-4 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 font-mono text-left dir-ltr"
+                    className="w-full bg-[#0b1325] border border-slate-800 rounded-2xl py-3 pr-11 pl-4 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 font-mono text-left dir-ltr"
                   />
                   <Phone className="w-4 h-4 text-slate-500 absolute right-4 top-3.5" />
                 </div>
@@ -701,7 +719,7 @@ export const LoginScreen: React.FC = () => {
                   value={otpCode}
                   onChange={(e) => setOtpCode(e.target.value)}
                   placeholder="123456"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-2xl py-3.5 text-center text-xl font-bold tracking-widest text-white focus:outline-none focus:border-emerald-500 font-mono"
+                  className="w-full bg-[#0b1325] border border-slate-800 rounded-2xl py-3.5 text-center text-xl font-bold tracking-widest text-white focus:outline-none focus:border-emerald-500 font-mono"
                 />
               </div>
             )}
@@ -718,12 +736,20 @@ export const LoginScreen: React.FC = () => {
 
         {/* GOOGLE & OTP SOCIAL OPTIONS */}
         {mode !== 'forgot' && (
-          <div className="mt-5 pt-4 border-t border-slate-800/80 space-y-2">
+          <div className="mt-5 space-y-2.5">
+            {/* Divider "أو" */}
+            <div className="relative flex items-center justify-center my-4">
+              <div className="w-full border-t border-slate-800/80"></div>
+              <span className="absolute bg-[#060a12] sm:bg-[#080e1b] px-3 text-xs font-bold text-slate-500">
+                أو
+              </span>
+            </div>
+
             <button
               type="button"
               onClick={handleGoogleSignIn}
               disabled={loading}
-              className="w-full bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-200 font-bold py-3 rounded-2xl transition-all text-xs flex items-center justify-center gap-3"
+              className="w-full bg-[#0b1325] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 font-bold py-3.5 rounded-2xl transition-all text-xs flex items-center justify-center gap-2.5"
             >
               <svg className="w-4 h-4" viewBox="0 0 24 24">
                 <path
@@ -752,16 +778,16 @@ export const LoginScreen: React.FC = () => {
                 setMode(mode === 'phone' ? 'login' : 'phone');
                 resetAlerts();
               }}
-              className="w-full bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 font-bold py-3 rounded-2xl transition-all text-xs flex items-center justify-center gap-2"
+              className="w-full bg-[#0b1325] hover:bg-slate-800/80 border border-slate-800/90 text-slate-200 font-bold py-3.5 rounded-2xl transition-all text-xs flex items-center justify-center gap-2.5"
             >
-              <Phone className="w-4 h-4 text-emerald-400" />
-              <span>{mode === 'phone' ? 'العودة لتسجيل البريد' : 'تسجيل الدخول برقم الهاتف OTP'}</span>
+              <Phone className="w-4 h-4 text-blue-500" />
+              <span>{mode === 'phone' ? 'العودة لتسجيل البريد' : 'تسجيل الدخول برقم الهاتف'}</span>
             </button>
           </div>
         )}
 
         {/* MODE SWITCH LINKS */}
-        <div className="mt-4 text-center text-xs text-slate-400">
+        <div className="mt-5 text-center text-xs text-slate-400 font-bold">
           {mode === 'login' && (
             <p>
               ليس لديك حساب؟{' '}

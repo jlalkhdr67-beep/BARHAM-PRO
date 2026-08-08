@@ -172,6 +172,8 @@ function AppContent() {
             setActiveTab={setActiveTab}
             onSelectShop={(shop) => setSelectedShop(shop)}
             onAddToCart={handleAddToCart}
+            onOpenCart={() => setCartDrawerOpen(true)}
+            cartCount={cartItems.reduce((acc, i) => acc + i.quantity, 0)}
             searchQuery={searchQuery}
           />
         )}

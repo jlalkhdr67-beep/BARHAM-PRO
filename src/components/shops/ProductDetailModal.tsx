@@ -18,10 +18,12 @@ import {
   User,
   Clock
 } from 'lucide-react';
-import { Product, UserProfile, ProductOrder } from '../../types';
+import { Product, UserProfile, ProductOrder, AppNotification } from '../../types';
 import { formatIQD } from '../../utils/pdfGenerator';
 import { generateBarcodeDataUrl, generateQRCodeDataUrl } from '../../utils/barcodeUtils';
 import { MockDataService } from '../../services/MockDataService';
+import { setOrderInFirestore, setNotificationInFirestore } from '../../services/firebase';
+import { IRAQI_GOVERNORATES } from '../../utils/governorates';
 
 interface ProductDetailModalProps {
   product: Product | null;
@@ -53,6 +55,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const [showReservationForm, setShowReservationForm] = useState<boolean>(false);
   const [resName, setResName] = useState<string>(userProfile?.displayName || '');
   const [resPhone, setResPhone] = useState<string>(userProfile?.phoneNumber || '');
+  const [resGovernorate, setResGovernorate] = useState<string>('بغداد');
   const [resAddress, setResAddress] = useState<string>(userProfile?.address || '');
   const [resNotes, setResNotes] = useState<string>('');
   const [resError, setResError] = useState<string>('');
@@ -116,24 +119,27 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     }
   };
 
-  const handleSendReservation = (e: React.FormEvent) => {
+  const handleSendReservation = async (e: React.FormEvent) => {
     e.preventDefault();
     setResError('');
 
-    if (!resName.trim() || !resPhone.trim() || !resAddress.trim()) {
-      setResError('يرجى كتابة كافة الحقول الإلزامية (الاسم الكامل، رقم الهاتف، والعنوان التفصيلي).');
+    if (!resName.trim() || !resPhone.trim() || !resAddress.trim() || !resGovernorate) {
+      setResError('يرجى كتابة كافة الحقول الإلزامية (الاسم الكامل، رقم الهاتف، المحافظة، والعنوان التفصيلي).');
       return;
     }
 
+    const orderNum = 'RES-' + Math.floor(100000 + Math.random() * 900000);
+    const fullAddress = `محافظة ${resGovernorate} - ${resAddress.trim()}`;
+
     const newResOrder: ProductOrder = {
       id: 'ORD-' + Date.now(),
-      orderNumber: 'RES-' + Math.floor(100000 + Math.random() * 900000),
+      orderNumber: orderNum,
       shopId: product.shopId || 'shop_demo_1',
       shopName: shopName || product.shopName || 'محل برهم للصيانة والإلكترونيات',
       customerId: userProfile?.uid || `guest_${Date.now()}`,
       customerName: resName.trim(),
       customerPhone: resPhone.trim(),
-      customerAddress: resAddress.trim(),
+      customerAddress: fullAddress,
       customerNotes: resNotes.trim() || undefined,
       items: [
         {
@@ -153,6 +159,33 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     };
 
     MockDataService.addProductOrder(newResOrder);
+    try {
+      await setOrderInFirestore(newResOrder);
+    } catch (e) {
+      console.warn('Failed to save reservation order in Firestore:', e);
+    }
+
+    // Send notification to shop owner
+    const shopObj = MockDataService.getShops().find((s) => s.id === product.shopId);
+    const ownerTargetId = shopObj?.ownerId || 'shop_owner_1';
+    const notifObj: AppNotification = {
+      id: `notif_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      userId: ownerTargetId,
+      title: 'حجز منتج جديد 📌',
+      message: `تم طلب حجز المنتج (${product.name}) برقم ${orderNum} من الزبون ${resName.trim()} (${resPhone.trim()}) - ${resGovernorate}.`,
+      type: 'info',
+      category: 'order',
+      createdAt: new Date().toISOString(),
+      read: false,
+    };
+
+    MockDataService.addNotification(notifObj);
+    try {
+      await setNotificationInFirestore(notifObj);
+    } catch (e) {
+      console.warn('Failed to save reservation notification in Firestore:', e);
+    }
+
     setResSuccessMessage(true);
   };
 
@@ -370,14 +403,29 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                       </div>
 
                       <div>
-                        <label className="block text-slate-300 font-bold mb-1">العنوان التفصيلي (المدينة / المنطقة) *</label>
+                        <label className="block text-slate-300 font-bold mb-1">المحافظة *</label>
+                        <select
+                          value={resGovernorate}
+                          onChange={(e) => setResGovernorate(e.target.value)}
+                          className="w-full bg-slate-900 border border-slate-800 focus:border-amber-500 rounded-xl py-2 px-3 text-white text-xs"
+                        >
+                          {IRAQI_GOVERNORATES.map((gov) => (
+                            <option key={gov} value={gov}>
+                              {gov}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-slate-300 font-bold mb-1">العنوان التفصيلي (المنطقة / الشارع) *</label>
                         <div className="relative">
                           <input
                             type="text"
                             required
                             value={resAddress}
                             onChange={(e) => setResAddress(e.target.value)}
-                            placeholder="مثال: بغداد - الكرادة"
+                            placeholder="مثال: المنصور - شارع 14 رمضان"
                             className="w-full bg-slate-900 border border-slate-800 focus:border-amber-500 rounded-xl py-2 pr-8 pl-3 text-white text-xs"
                           />
                           <MapPin className="w-3.5 h-3.5 text-slate-500 absolute right-2.5 top-2.5" />

@@ -16,7 +16,13 @@ import {
   Branch
 } from '../types';
 
-import { deleteAllNonOwnerUsersFromFirestore } from './firebase/firestore';
+import {
+  deleteAllNonOwnerUsersFromFirestore,
+  deleteAllProductsFromFirestore,
+  deleteAllInvoicesFromFirestore,
+  deleteAllTicketsFromFirestore,
+  deleteAllNotificationsFromFirestore
+} from './firebase/firestore';
 
 const STORAGE_KEYS = {
   USERS: 'barham_mock_users',
@@ -36,7 +42,7 @@ const STORAGE_KEYS = {
 
 // Storage Version to force reset when system demo data is wiped
 const STORAGE_VERSION_KEY = 'barham_storage_version';
-const CURRENT_VERSION = 'v2026_purge_zero_all_v12';
+const CURRENT_VERSION = 'v2026_zero_everything_fresh_v21';
 
 function ensureCleanSystemStorage(): void {
   try {
@@ -44,8 +50,12 @@ function ensureCleanSystemStorage(): void {
     if (version !== CURRENT_VERSION) {
       Object.values(STORAGE_KEYS).forEach((k) => localStorage.removeItem(k));
       localStorage.setItem(STORAGE_VERSION_KEY, CURRENT_VERSION);
-      // Asynchronously clear any non-owner users from Firestore
+      // Asynchronously clear any non-owner users, products, invoices, tickets, and notifications from Firestore
       deleteAllNonOwnerUsersFromFirestore().catch((e) => console.warn('Firestore purge error:', e));
+      deleteAllProductsFromFirestore().catch((e) => console.warn('Firestore products purge error:', e));
+      deleteAllInvoicesFromFirestore().catch((e) => console.warn('Firestore invoices purge error:', e));
+      deleteAllTicketsFromFirestore().catch((e) => console.warn('Firestore tickets purge error:', e));
+      deleteAllNotificationsFromFirestore().catch((e) => console.warn('Firestore notifications purge error:', e));
     }
   } catch (e) {
     console.warn('Error clearing legacy storage:', e);
@@ -103,7 +113,18 @@ function saveCollection<T>(key: string, data: T[]): void {
 export class MockDataService {
   // Users
   static getUsers(): UserProfile[] {
-    return loadCollection<UserProfile>(STORAGE_KEYS.USERS, INITIAL_USERS);
+    const list = loadCollection<UserProfile>(STORAGE_KEYS.USERS, INITIAL_USERS);
+    let updated = false;
+    for (const initUser of INITIAL_USERS) {
+      if (!list.some((u) => u.uid === initUser.uid || u.email === initUser.email)) {
+        list.push(initUser);
+        updated = true;
+      }
+    }
+    if (updated) {
+      saveCollection(STORAGE_KEYS.USERS, list);
+    }
+    return list;
   }
 
   static saveUsers(users: UserProfile[]): void {
@@ -172,7 +193,12 @@ export class MockDataService {
 
   static addShop(shop: Shop): Shop {
     const shops = this.getShops();
-    shops.push(shop);
+    const idx = shops.findIndex((s) => s.id === shop.id);
+    if (idx >= 0) {
+      shops[idx] = { ...shops[idx], ...shop };
+    } else {
+      shops.push(shop);
+    }
     this.saveShops(shops);
     return shop;
   }
@@ -380,6 +406,11 @@ export class MockDataService {
   }
 
   // Products
+  static clearAllProducts(): void {
+    saveCollection(STORAGE_KEYS.PRODUCTS, []);
+    deleteAllProductsFromFirestore().catch((e) => console.warn('Firestore products clear error:', e));
+  }
+
   static getProducts(): Product[] {
     return loadCollection<Product>(STORAGE_KEYS.PRODUCTS, INITIAL_PRODUCTS);
   }
@@ -394,7 +425,12 @@ export class MockDataService {
 
   static addProduct(prod: Product): Product {
     const list = this.getProducts();
-    list.push(prod);
+    const idx = list.findIndex((p) => p.id === prod.id);
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...prod };
+    } else {
+      list.push(prod);
+    }
     this.saveProducts(list);
     return prod;
   }
@@ -424,7 +460,12 @@ export class MockDataService {
 
   static addTicket(ticket: MaintenanceTicket): MaintenanceTicket {
     const list = this.getTickets();
-    list.push(ticket);
+    const idx = list.findIndex((t) => t.id === ticket.id);
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...ticket };
+    } else {
+      list.push(ticket);
+    }
     this.saveTickets(list);
     return ticket;
   }
@@ -454,7 +495,12 @@ export class MockDataService {
 
   static addInvoice(inv: Invoice): Invoice {
     const list = this.getInvoices();
-    list.push(inv);
+    const idx = list.findIndex((i) => i.id === inv.id);
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...inv };
+    } else {
+      list.push(inv);
+    }
     this.saveInvoices(list);
     return inv;
   }
@@ -479,7 +525,12 @@ export class MockDataService {
 
   static addOffer(offer: Offer): Offer {
     const list = this.getOffers();
-    list.push(offer);
+    const idx = list.findIndex((o) => o.id === offer.id);
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...offer };
+    } else {
+      list.push(offer);
+    }
     this.saveOffers(list);
     return offer;
   }
@@ -585,6 +636,10 @@ export class MockDataService {
     this.saveNotifications(list);
   }
 
+  static clearAllNotifications(): void {
+    this.saveNotifications([]);
+  }
+
   // Product Orders
   static getProductOrders(): ProductOrder[] {
     return loadCollection<ProductOrder>(STORAGE_KEYS.PRODUCT_ORDERS, []);
@@ -604,6 +659,13 @@ export class MockDataService {
 
   static addProductOrder(order: ProductOrder): ProductOrder {
     const list = this.getProductOrders();
+    const idx = list.findIndex((o) => o.id === order.id);
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...order };
+      this.saveProductOrders(list);
+      return list[idx];
+    }
+
     list.unshift(order);
     this.saveProductOrders(list);
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   ShieldAlert,
   Store,
@@ -38,6 +38,10 @@ import {
   Lock,
   RefreshCw,
   Sliders,
+  ShoppingBag,
+  ChevronDown,
+  Home,
+  BarChart3,
   DollarSign,
   Briefcase,
   Camera,
@@ -50,6 +54,7 @@ import {
   ShopRequest,
   ProfileChangeRequest,
   UserProfile,
+  UserRole,
   Product,
   MaintenanceTicket,
   Invoice,
@@ -68,13 +73,19 @@ import {
   getAllShopsFromFirestore,
   getAllShopRequestsFromFirestore,
   getAllUsersFromFirestore,
+  getAllInvoicesFromFirestore,
+  getAllTicketsFromFirestore,
   updateShopRequestInFirestore,
   deleteShopFromFirestore,
+  deleteUserFromFirestore,
   deleteAllShopsFromFirestore,
   subscribeToShopRequestsFromFirestore,
   subscribeToShopsFromFirestore,
-  subscribeToUsersFromFirestore
+  subscribeToUsersFromFirestore,
+  subscribeToInvoicesFromFirestore,
+  subscribeToTicketsFromFirestore
 } from '../../services/firebase';
+import { IRAQI_GOVERNORATES } from '../../utils/governorates';
 
 interface AdminDashboardProps {
   onSelectShop?: (shop: Shop) => void;
@@ -208,20 +219,36 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
       }
     });
 
+    const unsubInvoices = subscribeToInvoicesFromFirestore((invs) => {
+      const list = invs || [];
+      setInvoices(list);
+      MockDataService.saveInvoices(list);
+    });
+
+    const unsubTickets = subscribeToTicketsFromFirestore((tcks) => {
+      const list = tcks || [];
+      setTickets(list);
+      MockDataService.saveTickets(list);
+    });
+
     return () => {
       unsubRequests();
       unsubShops();
       unsubUsers();
+      unsubInvoices();
+      unsubTickets();
     };
   }, []);
 
   const fetchAdminData = async () => {
     setLoading(true);
     try {
-      const [fsShops, fsRequests, fsUsers] = await Promise.all([
+      const [fsShops, fsRequests, fsUsers, fsInvoices, fsTickets] = await Promise.all([
         getAllShopsFromFirestore(),
         getAllShopRequestsFromFirestore(),
-        getAllUsersFromFirestore()
+        getAllUsersFromFirestore(),
+        getAllInvoicesFromFirestore(),
+        getAllTicketsFromFirestore()
       ]);
 
       const mockShops = MockDataService.getShops();
@@ -249,14 +276,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
       MockDataService.saveShops(combinedShops);
       MockDataService.saveShopRequests(combinedRequests);
       MockDataService.saveUsers(combinedUsers);
+      MockDataService.saveInvoices(fsInvoices || []);
+      MockDataService.saveTickets(fsTickets || []);
 
       setShops(combinedShops);
       setShopRequests(combinedRequests);
       setUsers(combinedUsers);
+      setInvoices(fsInvoices || []);
+      setTickets(fsTickets || []);
       setProfileRequests(MockDataService.getProfileChangeRequests());
       setProducts(MockDataService.getProducts());
-      setTickets(MockDataService.getTickets());
-      setInvoices(MockDataService.getInvoices());
       setOffers(MockDataService.getOffers());
       setStaffList(MockDataService.getStaff());
     } catch (err) {
@@ -264,10 +293,83 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
       setShops(MockDataService.getShops());
       setShopRequests(MockDataService.getShopRequests());
       setUsers(MockDataService.getUsers());
+      setInvoices(MockDataService.getInvoices());
+      setTickets(MockDataService.getTickets());
     } finally {
       setLoading(false);
     }
   };
+
+  // Dynamic Governorates Breakdown from registered & active shops
+  const governorateStats = useMemo(() => {
+    const map: Record<string, { count: number; shops: Shop[] }> = {};
+    IRAQI_GOVERNORATES.forEach((gov) => {
+      map[gov] = { count: 0, shops: [] };
+    });
+
+    shops.forEach((shop) => {
+      if (shop.status === 'rejected') return;
+      const rawCity = (shop.city || '').trim();
+      if (!rawCity) return;
+
+      let matchedGov = IRAQI_GOVERNORATES.find(
+        (g) => rawCity.includes(g) || g.includes(rawCity)
+      );
+
+      if (!matchedGov) {
+        if (rawCity.includes('الموصل')) matchedGov = 'نينوى';
+        else if (rawCity.includes('الحلة')) matchedGov = 'بابل';
+        else if (rawCity.includes('الناصرية')) matchedGov = 'ذي قار';
+        else if (rawCity.includes('العمارة')) matchedGov = 'ميسان';
+        else if (rawCity.includes('الديوانية')) matchedGov = 'القادسية';
+        else if (rawCity.includes('السماوة')) matchedGov = 'المثنى';
+        else if (rawCity.includes('الكوت')) matchedGov = 'واسط';
+        else if (rawCity.includes('تكريت')) matchedGov = 'صلاح الدين';
+        else if (rawCity.includes('بعقوبة')) matchedGov = 'ديالى';
+        else if (rawCity.includes('الرمادي') || rawCity.includes('الفلوجة')) matchedGov = 'الأنبار';
+        else matchedGov = rawCity;
+      }
+
+      if (!map[matchedGov]) {
+        map[matchedGov] = { count: 0, shops: [] };
+      }
+      map[matchedGov].count += 1;
+      map[matchedGov].shops.push(shop);
+    });
+
+    return map;
+  }, [shops]);
+
+  const activeGovernoratesCount = useMemo(() => {
+    return Object.values(governorateStats).filter((item: any) => item && item.count > 0).length;
+  }, [governorateStats]);
+
+  // Total Sales & Invoices Analytics
+  const totalInvoicesSum = useMemo(() => {
+    return invoices.reduce((acc, inv) => acc + (inv.totalIQD || 0), 0);
+  }, [invoices]);
+
+  const completedTickets = useMemo(() => {
+    return tickets.filter((t) => t.status === 'delivered' || t.status === 'ready' || t.status === 'repairing');
+  }, [tickets]);
+
+  const totalPlatformSalesIQD = useMemo(() => {
+    const invMap = new Set(invoices.map((i) => i.id));
+    const extraTicketsSum = completedTickets
+      .filter((t) => !invMap.has(`inv_ticket_${t.id}`))
+      .reduce((acc, t) => acc + (t.finalCostIQD || t.estimatedCostIQD || 0), 0);
+    return totalInvoicesSum + extraTicketsSum;
+  }, [invoices, totalInvoicesSum, completedTickets]);
+
+  const totalTransactionsCount = useMemo(() => {
+    return invoices.length + completedTickets.length;
+  }, [invoices.length, completedTickets.length]);
+
+  const maintenanceSuccessRate = useMemo(() => {
+    if (tickets.length === 0) return 0;
+    const delivered = tickets.filter((t) => t.status === 'delivered' || t.status === 'ready').length;
+    return Math.round((delivered / tickets.length) * 100);
+  }, [tickets]);
 
   // Handlers for Profile Change Requests (Owner requested name/photo change)
   const handleApproveProfileChangeRequest = (requestId: string) => {
@@ -357,9 +459,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
       }
 
       if (targetOwnerId) {
-        MockDataService.updateUser(targetOwnerId, { status: 'active', shopId: newShopId, role: 'owner' });
+        const targetUser = users.find((u) => u.uid === targetOwnerId);
+        const shouldKeepAdmin = targetUser?.role === 'admin' || targetOwnerId === userProfile?.uid || targetUser?.email?.toLowerCase() === 'brhmyrwhy39@gmail.com';
+        const updatedRole: UserRole = shouldKeepAdmin ? 'admin' : 'owner';
+
+        MockDataService.updateUser(targetOwnerId, { status: 'active', shopId: newShopId, role: updatedRole });
         try {
-          await updateFirestoreUserProfile(targetOwnerId, { status: 'active', shopId: newShopId, role: 'owner' });
+          await updateFirestoreUserProfile(targetOwnerId, { status: 'active', shopId: newShopId, role: updatedRole });
         } catch (e) {
           console.warn('Firestore updateUserProfile error:', e);
         }
@@ -367,9 +473,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
         const allUsers = MockDataService.getUsers();
         const matchedUser = allUsers.find(u => u.email?.toLowerCase() === request.email?.toLowerCase());
         if (matchedUser) {
-          MockDataService.updateUser(matchedUser.uid, { status: 'active', shopId: newShopId, role: 'owner' });
+          const shouldKeepAdmin = matchedUser.role === 'admin' || matchedUser.uid === userProfile?.uid || matchedUser.email?.toLowerCase() === 'brhmyrwhy39@gmail.com';
+          const updatedRole: UserRole = shouldKeepAdmin ? 'admin' : 'owner';
+
+          MockDataService.updateUser(matchedUser.uid, { status: 'active', shopId: newShopId, role: updatedRole });
           try {
-            await updateFirestoreUserProfile(matchedUser.uid, { status: 'active', shopId: newShopId, role: 'owner' });
+            await updateFirestoreUserProfile(matchedUser.uid, { status: 'active', shopId: newShopId, role: updatedRole });
           } catch (e) {
             console.warn('Firestore updateUserProfile error:', e);
           }
@@ -389,11 +498,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
         await updateShopRequestInFirestore(requestId, { status: 'rejected' });
       } catch (e) {}
 
-      if (ownerId) {
-        MockDataService.updateUser(ownerId, { status: 'suspended' });
-        try {
-          await updateFirestoreUserProfile(ownerId, { status: 'suspended' });
-        } catch (e) {}
+      if (ownerId && ownerId !== userProfile?.uid) {
+        const targetUser = users.find((u) => u.uid === ownerId);
+        if (targetUser?.email?.toLowerCase() !== 'brhmyrwhy39@gmail.com' && targetUser?.role !== 'admin') {
+          MockDataService.updateUser(ownerId, { status: 'suspended' });
+          try {
+            await updateFirestoreUserProfile(ownerId, { status: 'suspended' });
+          } catch (e) {}
+        }
       }
       await fetchAdminData();
     } catch (err) {
@@ -432,6 +544,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
       await deleteShopFromFirestore(shopId);
       if (targetShop && targetShop.ownerId) {
         MockDataService.deleteUser(targetShop.ownerId);
+        await deleteUserFromFirestore(targetShop.ownerId);
       }
       setShops((prev) => prev.filter((s) => s.id !== shopId));
       setUsers(MockDataService.getUsers());
@@ -501,6 +614,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
   const handleDeleteUser = async (userId: string) => {
     try {
       MockDataService.deleteUser(userId);
+      await deleteUserFromFirestore(userId);
       setUsers(MockDataService.getUsers());
     } catch (err) {
       console.error(err);
@@ -837,120 +951,104 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
         </div>
       </div>
 
-      {/* 2. STATS OVERVIEW CARDS (8 LARGE KPI CARDS) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 sm:gap-4">
-        {/* Stat 1: Shops */}
-        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 transition-all hover:border-blue-500/50 shadow-lg">
-          <div className="flex items-center justify-between mb-2">
-            <Store className="w-5 h-5 text-blue-400" />
-            <span className="text-[10px] font-bold text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded">0%</span>
-          </div>
-          <div className="text-2xl font-black text-white">{shops.length}</div>
-          <div className="text-[11px] font-bold text-slate-400 mt-1">المحلات الكلية</div>
-        </div>
-
-        {/* Stat 2: Shop Owners */}
-        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 transition-all hover:border-blue-500/50 shadow-lg">
-          <div className="flex items-center justify-between mb-2">
-            <UserCheck className="w-5 h-5 text-purple-400" />
-            <span className="text-[10px] font-bold text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded">0</span>
-          </div>
-          <div className="text-2xl font-black text-white">{shopOwnersCount}</div>
-          <div className="text-[11px] font-bold text-slate-400 mt-1">أصحاب المحلات</div>
-        </div>
-
-        {/* Stat 3: Customers */}
-        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 transition-all hover:border-blue-500/50 shadow-lg">
-          <div className="flex items-center justify-between mb-2">
-            <Users className="w-5 h-5 text-emerald-400" />
-            <span className="text-[10px] font-bold text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded">0%</span>
-          </div>
-          <div className="text-2xl font-black text-white">{customersCount}</div>
-          <div className="text-[11px] font-bold text-slate-400 mt-1">الزبائن المسجلون</div>
-        </div>
-
-        {/* Stat 4: Products */}
-        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 transition-all hover:border-blue-500/50 shadow-lg">
-          <div className="flex items-center justify-between mb-2">
-            <Package className="w-5 h-5 text-amber-400" />
-            <span className="text-[10px] font-bold text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded">0 جديدة</span>
-          </div>
-          <div className="text-2xl font-black text-white">{products.length}</div>
-          <div className="text-[11px] font-bold text-slate-400 mt-1">المنتجات بالمتجر</div>
-        </div>
-
-        {/* Stat 5: Maintenance Tickets */}
-        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 transition-all hover:border-blue-500/50 shadow-lg">
-          <div className="flex items-center justify-between mb-2">
-            <Wrench className="w-5 h-5 text-cyan-400" />
-            <span className="text-[10px] font-bold text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded">0% نجاح</span>
-          </div>
-          <div className="text-2xl font-black text-white">{tickets.length}</div>
-          <div className="text-[11px] font-bold text-slate-400 mt-1">طلبات الصيانة</div>
-        </div>
-
-        {/* Stat 6: Invoices */}
-        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 transition-all hover:border-blue-500/50 shadow-lg">
-          <div className="flex items-center justify-between mb-2">
-            <Receipt className="w-5 h-5 text-indigo-400" />
-            <span className="text-[10px] font-bold text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded">0</span>
-          </div>
-          <div className="text-2xl font-black text-white">{invoices.length}</div>
-          <div className="text-[11px] font-bold text-slate-400 mt-1">الفواتير الكلية</div>
-        </div>
-
-        {/* Stat 7: Branches */}
-        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 transition-all hover:border-blue-500/50 shadow-lg">
-          <div className="flex items-center justify-between mb-2">
-            <Building2 className="w-5 h-5 text-rose-400" />
-            <span className="text-[10px] font-bold text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded">0</span>
-          </div>
-          <div className="text-2xl font-black text-white">{totalBranchesCount}</div>
-          <div className="text-[11px] font-bold text-slate-400 mt-1">الفروع النشطة</div>
-        </div>
-
-        {/* Stat 8: Staff */}
-        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 transition-all hover:border-blue-500/50 shadow-lg">
-          <div className="flex items-center justify-between mb-2">
-            <Briefcase className="w-5 h-5 text-teal-400" />
-            <span className="text-[10px] font-bold text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded">0</span>
-          </div>
-          <div className="text-2xl font-black text-white">{totalStaffCount}</div>
-          <div className="text-[11px] font-bold text-slate-400 mt-1">الموظفون والفنيون</div>
-        </div>
-      </div>
-
-      {/* 3. NAVIGATION TABS */}
-      <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-2 flex space-x-1 space-x-reverse overflow-x-auto shadow-xl">
-        {[
-          { id: 'pending_shops', label: `طلبات الموافقات (${totalPendingCount})`, icon: <AlertOctagon className="w-4 h-4 text-amber-400" /> },
-          { id: 'shops', label: 'إدارة المحلات', icon: <Store className="w-4 h-4 text-blue-400" /> },
-          { id: 'users', label: 'إدارة المستخدمين', icon: <Users className="w-4 h-4 text-purple-400" /> },
-          { id: 'products', label: 'إدارة المنتجات', icon: <Package className="w-4 h-4 text-emerald-400" /> },
-          { id: 'maintenance', label: 'إدارة الصيانة', icon: <Wrench className="w-4 h-4 text-cyan-400" /> },
-          { id: 'invoices', label: 'إدارة الفواتير', icon: <Receipt className="w-4 h-4 text-indigo-400" /> },
-          { id: 'notifications', label: 'بث الإشعارات', icon: <Bell className="w-4 h-4 text-yellow-400" /> },
-          { id: 'reports', label: 'التقارير المالية', icon: <BarChart2 className="w-4 h-4 text-teal-400" /> },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id as any)}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
-              activeTab === tab.id
-                ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/30 font-black'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
-            }`}
-          >
-            {tab.icon}
-            <span>{tab.label}</span>
-          </button>
-        ))}
-      </div>
-
-      {/* ========================================================================= */}
-      {/* SECTION 1: PENDING SHOPS APPROVAL */}
-      {/* ========================================================================= */}
+      {/* SCREEN 1 - OVERVIEW & STATS SECTION MATCHING REFERENCE IMAGE */}
       {activeTab === 'pending_shops' && (
+        <div className="space-y-6">
+          {/* Section 1: نظرة عامة */}
+        <div>
+          <h2 className="text-lg font-bold text-white mb-3">نظرة عامة</h2>
+          <div className="grid grid-cols-2 gap-3.5">
+            {/* Card 1 */}
+            <div className="bg-[#101726] border border-slate-800/80 rounded-2xl p-4 flex flex-col justify-between shadow-lg">
+              <div className="w-9 h-9 rounded-xl bg-blue-600/15 border border-blue-500/20 flex items-center justify-center text-blue-500 mb-3">
+                <Store className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-2xl font-extrabold text-white">{shops.length}</div>
+                <div className="text-xs text-slate-400 font-medium mt-1">إجمالي المحلات المعتمدة</div>
+              </div>
+            </div>
+
+            {/* Card 2 */}
+            <div className="bg-[#101726] border border-slate-800/80 rounded-2xl p-4 flex flex-col justify-between shadow-lg">
+              <div className="w-9 h-9 rounded-xl bg-purple-600/15 border border-purple-500/20 flex items-center justify-center text-purple-400 mb-3">
+                <MapPin className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-2xl font-extrabold text-white">{activeGovernoratesCount} <span className="text-xs font-normal text-slate-400">محافظة</span></div>
+                <div className="text-xs text-slate-400 font-medium mt-1">توزيع المحلات بالمحافظات</div>
+              </div>
+            </div>
+
+            {/* Card 3 */}
+            <div className="bg-[#101726] border border-slate-800/80 rounded-2xl p-4 flex flex-col justify-between shadow-lg">
+              <div className="w-9 h-9 rounded-xl bg-emerald-600/15 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-3">
+                <ShoppingBag className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-2xl font-extrabold text-white">{totalTransactionsCount}</div>
+                <div className="text-xs text-slate-400 font-medium mt-1">عمليات المبيعات والصيانة</div>
+              </div>
+            </div>
+
+            {/* Card 4 */}
+            <div className="bg-[#101726] border border-slate-800/80 rounded-2xl p-4 flex flex-col justify-between shadow-lg">
+              <div className="w-9 h-9 rounded-xl bg-amber-600/15 border border-amber-500/20 flex items-center justify-center text-amber-400 mb-3">
+                <DollarSign className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-xl sm:text-2xl font-extrabold text-emerald-400">{formatIQD(totalPlatformSalesIQD)}</div>
+                <div className="text-xs text-slate-400 font-medium mt-1">إجمالي مبيعات المحلات (د.ع)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Section 3: إحصائيات سريعة */}
+        <div className="bg-[#101726] border border-slate-800/80 rounded-2xl p-5 space-y-4 shadow-lg">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-bold text-white">إحصائيات المبيعات والنمو</h2>
+            <div className="flex items-center gap-1 text-xs text-slate-300 bg-[#182235] border border-slate-700/60 px-3 py-1.5 rounded-xl">
+              <span>جميع الفترات</span>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+            </div>
+          </div>
+
+          <div>
+            <div className="text-2xl font-black text-emerald-400">{formatIQD(totalPlatformSalesIQD)}</div>
+            <div className="text-xs text-slate-400 font-medium mt-0.5">إجمالي المبيعات الموثقة عبر المنصة (د.ع)</div>
+          </div>
+
+          {/* Sparkline Polyline Area Graph in bright royal blue */}
+          <div className="h-28 w-full relative pt-2">
+            <svg className="w-full h-full overflow-visible" viewBox="0 0 300 80">
+              <defs>
+                <linearGradient id="blueGraphGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#2563eb" stopOpacity="0.4" />
+                  <stop offset="100%" stopColor="#2563eb" stopOpacity="0.0" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M 0,65 Q 40,20 80,45 T 160,25 T 240,50 T 300,10 L 300,80 L 0,80 Z"
+                fill="url(#blueGraphGrad)"
+              />
+              <path
+                d="M 0,65 Q 40,20 80,45 T 160,25 T 240,50 T 300,10"
+                fill="none"
+                stroke="#2563eb"
+                strokeWidth="3"
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
+        </div>
+      </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* SECTION 1: PENDING SHOPS APPROVAL & ORDERS APPROVAL IN ORDERS TAB */}
+      {/* ========================================================================= */}
+      {(activeTab === 'invoices' || activeTab === 'system_orders' || activeTab === 'pending_shops_tab') && (
         <div className="space-y-6">
           <div className="flex items-center justify-between border-b border-slate-800 pb-4">
             <div>
@@ -1195,7 +1293,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
       {/* ========================================================================= */}
       {/* SECTION 2: SHOPS MANAGEMENT */}
       {/* ========================================================================= */}
-      {activeTab === 'shops' && (
+      {(activeTab === 'shops' || activeTab === 'all_shops') && (
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
             <div>
@@ -1634,9 +1732,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
       )}
 
       {/* ========================================================================= */}
-      {/* SECTION 6: INVOICES MANAGEMENT */}
+      {/* SECTION 6: INVOICES & ORDERS MANAGEMENT */}
       {/* ========================================================================= */}
-      {activeTab === 'invoices' && (
+      {(activeTab === 'invoices' || activeTab === 'system_orders') && (
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
             <div>
@@ -1900,34 +1998,201 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
       {/* ========================================================================= */}
       {/* SECTION 9: REPORTS & ANALYTICS */}
       {/* ========================================================================= */}
-      {activeTab === 'reports' && (
-        <div className="space-y-6">
-          <div className="border-b border-slate-800 pb-4">
-            <h2 className="text-xl font-black text-white flex items-center gap-2">
-              <BarChart2 className="w-6 h-6 text-teal-400" />
-              <span>التقارير المالية والنمو الإحصائي</span>
-            </h2>
-            <p className="text-xs text-slate-400 mt-1">حجم المعاملات المالية الموثقة وإحصائيات المنصة</p>
+      {(activeTab === 'reports' || activeTab === 'system_analytics') && (
+        <div className="space-y-8">
+          <div className="border-b border-slate-800 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-black text-white flex items-center gap-2">
+                <BarChart2 className="w-6 h-6 text-teal-400" />
+                <span>التقارير المالية وإحصائيات المبيعات الشاملة</span>
+              </h2>
+              <p className="text-xs text-slate-400 mt-1">
+                تتبع حقيقي لكافة المبيعات الصادرة من أصحاب المحلات وتوزع الفروع والمحلات عبر المحافظات العراقية
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                onClick={() => setActiveTab('users')}
+                className="bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs px-4 py-2.5 rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-purple-600/20 cursor-pointer"
+              >
+                <Users className="w-4 h-4" />
+                <span>إدارة المستخدمين 👥</span>
+              </button>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-slate-400">إجمالي عمليات البيع والصيانة:</span>
+                <span className="bg-blue-600/20 border border-blue-500/30 text-blue-400 text-xs font-bold px-3 py-1 rounded-full">
+                  {totalTransactionsCount} عملية
+                </span>
+              </div>
+            </div>
           </div>
 
+          {/* Top 3 Metric Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-3">
-              <span className="text-xs font-bold text-slate-400">إجمالي التعاملات المباشرة</span>
-              <div className="text-3xl font-black text-emerald-400">{formatIQD(0)}</div>
-              <p className="text-xs text-slate-500">تراكم الفواتير الصادرة عبر التطبيق</p>
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-3 shadow-xl relative overflow-hidden group hover:border-emerald-500/50 transition-all">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-400">إجمالي المبيعات الكلية للمحلات</span>
+                <div className="p-2 bg-emerald-500/10 text-emerald-400 rounded-xl">
+                  <DollarSign className="w-5 h-5" />
+                </div>
+              </div>
+              <div className="text-3xl font-black text-emerald-400">{formatIQD(totalPlatformSalesIQD)}</div>
+              <p className="text-xs text-slate-400">
+                تراكم الفواتير الصادرة ومبيعات الصيانة المسلمة للزبائن
+              </p>
             </div>
 
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-3">
-              <span className="text-xs font-bold text-slate-400">معدل نجاح الصيانة</span>
-              <div className="text-3xl font-black text-blue-400">0%</div>
-              <p className="text-xs text-slate-500">نسبة تذاكر الصيانة المسلمة بنجاح للزبائن</p>
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-3 shadow-xl relative overflow-hidden group hover:border-blue-500/50 transition-all">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-400">معدل نجاح وتسليم الصيانة</span>
+                <div className="p-2 bg-blue-500/10 text-blue-400 rounded-xl">
+                  <Wrench className="w-5 h-5" />
+                </div>
+              </div>
+              <div className="text-3xl font-black text-blue-400">{maintenanceSuccessRate}%</div>
+              <p className="text-xs text-slate-400">
+                تم تسليم {completedTickets.length} تذكرة صيانة بنجاح من أصل {tickets.length} تذكرة
+              </p>
             </div>
 
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-3">
-              <span className="text-xs font-bold text-slate-400">توزيع المحلات بالمحافظات</span>
-              <div className="text-3xl font-black text-purple-400">0 محافظة</div>
-              <p className="text-xs text-slate-500">بغداد، أربيل، البصرة، النجف، والموصل...</p>
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-3 shadow-xl relative overflow-hidden group hover:border-purple-500/50 transition-all">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-400">توزيع المحلات بالمحافظات</span>
+                <div className="p-2 bg-purple-500/10 text-purple-400 rounded-xl">
+                  <MapPin className="w-5 h-5" />
+                </div>
+              </div>
+              <div className="text-3xl font-black text-purple-400">{activeGovernoratesCount} محافظة نشطة</div>
+              <p className="text-xs text-slate-400">
+                موزعة على {shops.length} محل معتمد حالياً في العراق
+              </p>
             </div>
+          </div>
+
+          {/* Real-time Governorate Distribution Cards */}
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <Building2 className="w-5 h-5 text-purple-400" />
+                  <span>توزيع المحلات الحقيقي بالمحافظات العراقية الـ 18</span>
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  يتحدث العداد تلقائياً فور تسجيل وتفعيل أي صاحب محل في أي محافظة (مثل: نينوى، البصرة، أربيل، إلخ)
+                </p>
+              </div>
+              <span className="text-xs bg-purple-500/10 border border-purple-500/20 text-purple-300 px-3 py-1 rounded-full font-bold">
+                {shops.length} محل مسجل
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3 pt-2">
+              {IRAQI_GOVERNORATES.map((gov) => {
+                const stat = governorateStats[gov] || { count: 0, shops: [] };
+                const hasShops = stat.count > 0;
+                return (
+                  <div
+                    key={gov}
+                    onClick={() => {
+                      if (hasShops) {
+                        setActiveTab('all_shops');
+                      }
+                    }}
+                    className={`p-3.5 rounded-2xl border transition-all ${
+                      hasShops
+                        ? 'bg-purple-950/20 border-purple-500/40 hover:border-purple-400 cursor-pointer shadow-lg'
+                        : 'bg-slate-950/40 border-slate-800/60 opacity-60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-xs font-bold text-white">{gov}</span>
+                      <span
+                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                          hasShops
+                            ? 'bg-purple-600 text-white shadow'
+                            : 'bg-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {stat.count}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      {hasShops ? `${stat.count} محل نشط` : 'لا يوجد محلات بعد'}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Comprehensive Sales & Invoices Log */}
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <Receipt className="w-5 h-5 text-emerald-400" />
+                  <span>سجل كل المبيعات الصادرة لكافة المحلات المعتمدة</span>
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  يعرض جميع عمليات البيع وفواتير الصيانة المكتملة المسجلة عند المالك
+                </p>
+              </div>
+              <span className="text-xs font-mono font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-full">
+                {invoices.length} فاتورة مسجلة
+              </span>
+            </div>
+
+            {invoices.length === 0 ? (
+              <div className="text-center py-12 text-slate-500 text-xs space-y-2">
+                <Receipt className="w-10 h-10 mx-auto stroke-1" />
+                <p className="font-bold text-slate-400">لم يتم تسجيل أية فواتير مبيعات بعد</p>
+                <p className="text-slate-500">عند قيام أصحاب المحلات ببيع منتجات أو إصدار فواتير صيانة ستظهر مباشرة هنا عند المالك</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-right text-xs">
+                  <thead>
+                    <tr className="text-slate-400 border-b border-slate-800 bg-slate-950/60 font-bold">
+                      <th className="p-3 rounded-r-xl">رقم الفاتورة</th>
+                      <th className="p-3">المحل والمحافظة</th>
+                      <th className="p-3">اسم الزبون والهاتف</th>
+                      <th className="p-3">تفاصيل المبيعات / الخدمة</th>
+                      <th className="p-3">المبلغ الكلي</th>
+                      <th className="p-3 rounded-l-xl">التاريخ والحالة</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {invoices.map((inv) => (
+                      <tr key={inv.id} className="hover:bg-slate-800/40 transition-colors">
+                        <td className="p-3 font-mono font-bold text-blue-400">{inv.invoiceNumber}</td>
+                        <td className="p-3 font-bold text-slate-200">
+                          <div>{inv.shopName}</div>
+                          <div className="text-[10px] text-purple-400 font-normal">{inv.shopAddress || 'بغداد'}</div>
+                        </td>
+                        <td className="p-3 text-slate-300">
+                          <div className="font-bold">{inv.customerName}</div>
+                          <div className="text-[10px] text-slate-500 font-mono">{inv.customerPhone}</div>
+                        </td>
+                        <td className="p-3 text-slate-300 max-w-xs truncate">
+                          {inv.items.map((it) => it.description).join(', ')}
+                        </td>
+                        <td className="p-3 font-black text-emerald-400 text-sm">
+                          {formatIQD(inv.totalIQD)}
+                        </td>
+                        <td className="p-3">
+                          <div className="text-slate-400 text-[10px]">
+                            {new Date(inv.createdAt).toLocaleDateString('ar-IQ')}
+                          </div>
+                          <span className="inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                            مدفوع ومكتمل
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1935,7 +2200,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
       {/* ========================================================================= */}
       {/* SECTION 10: SETTINGS */}
       {/* ========================================================================= */}
-      {activeTab === 'settings' && (
+      {(activeTab === 'settings' || activeTab === 'system_versions') && (
         <div className="space-y-6 max-w-2xl">
           <div className="border-b border-slate-800 pb-4">
             <h2 className="text-xl font-black text-white flex items-center gap-2">
@@ -2378,6 +2643,56 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
         onConfirm={confirmModal.onConfirm}
         onClose={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
       />
+
+      {/* Fixed Bottom Navigation Bar for Admin Dashboard */}
+      <div className="fixed bottom-0 left-0 right-0 z-40 bg-[#0a0f1d]/95 backdrop-blur-lg border-t border-slate-800/80 px-3 py-2 flex items-center justify-around text-xs">
+        <button
+          onClick={() => setActiveTab('pending_shops')}
+          className={`flex flex-col items-center gap-1 transition-colors ${activeTab === 'pending_shops' ? 'text-blue-500 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+        >
+          <Home className="w-5 h-5" />
+          <span className="text-[11px]">الرئيسية</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('shops')}
+          className={`flex flex-col items-center gap-1 transition-colors ${activeTab === 'shops' || activeTab === 'all_shops' ? 'text-blue-500 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+        >
+          <Store className="w-5 h-5" />
+          <span className="text-[11px]">المحلات</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('invoices')}
+          className={`flex flex-col items-center gap-1 transition-colors relative ${activeTab === 'invoices' || activeTab === 'system_orders' ? 'text-blue-500 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+        >
+          <div className="relative">
+            <ShoppingBag className="w-5 h-5" />
+            {totalPendingCount > 0 && (
+              <span className="absolute -top-1.5 -right-2 bg-red-500 text-white text-[10px] font-black px-1.5 min-w-[18px] h-4.5 rounded-full flex items-center justify-center animate-pulse border border-slate-900 shadow-md">
+                {totalPendingCount}
+              </span>
+            )}
+          </div>
+          <span className="text-[11px]">الطلبات</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('reports')}
+          className={`flex flex-col items-center gap-1 transition-colors ${activeTab === 'reports' || activeTab === 'system_analytics' ? 'text-blue-500 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+        >
+          <BarChart3 className="w-5 h-5" />
+          <span className="text-[11px]">التقارير</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('settings')}
+          className={`flex flex-col items-center gap-1 transition-colors ${activeTab === 'settings' || activeTab === 'system_versions' ? 'text-blue-500 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+        >
+          <Settings className="w-5 h-5" />
+          <span className="text-[11px]">الإعدادات</span>
+        </button>
+      </div>
     </div>
   );
 };

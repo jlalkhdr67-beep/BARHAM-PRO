@@ -1,4 +1,4 @@
-export type UserRole = 'customer' | 'owner' | 'admin';
+export type UserRole = 'customer' | 'owner' | 'admin' | 'staff' | 'tech';
 
 export interface ShopRequest {
   id: string;
@@ -40,7 +40,7 @@ export interface UserProfile {
   role: UserRole;
   createdAt: string;
   shopId?: string; // If owner or staff
-  status?: 'active' | 'suspended' | 'pending';
+  status?: 'active' | 'suspended' | 'pending' | 'deleted';
 }
 
 export interface Branch {

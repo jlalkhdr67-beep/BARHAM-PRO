@@ -179,9 +179,9 @@ export async function loginWithFirebase(email: string, pass: string): Promise<{ 
     MockDataService.addUser(profile);
   }
 
-  if (profile.status === 'suspended' && !isSuperAdmin) {
+  if ((profile.status === 'suspended' || profile.status === 'deleted') && !isSuperAdmin) {
     await signOut(auth);
-    throw { code: 'auth/user-disabled', message: 'هذا الحساب معطل حالياً من قبل إدارة المنصة.' };
+    throw { code: 'auth/user-disabled', message: 'هذا الحساب غير مسجل أو تم حذفه من قبل الإدارة.' };
   }
 
   return { fbUser, profile };

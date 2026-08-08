@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { X, Trash2, ShoppingBag, ArrowRight, CheckCircle2 } from 'lucide-react';
-import { Product, ProductOrder } from '../../types';
+import { Product, ProductOrder, AppNotification } from '../../types';
 import { formatIQD } from '../../utils/pdfGenerator';
 import { useAuth } from '../../context/AuthContext';
 import { MockDataService } from '../../services/MockDataService';
+import { setOrderInFirestore, setNotificationInFirestore } from '../../services/firebase';
+import { IRAQI_GOVERNORATES } from '../../utils/governorates';
 
 export interface CartItem {
   product: Product;
@@ -30,6 +32,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const { userProfile } = useAuth();
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [governorate, setGovernorate] = useState('بغداد');
   const [address, setAddress] = useState('');
   const [customerNotes, setCustomerNotes] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'zain_cash'>('cash');
@@ -56,12 +59,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   const subtotal = cartItems.reduce((sum, item) => sum + item.product.priceIQD * item.quantity, 0);
 
-  const handleCheckout = (e: React.FormEvent) => {
+  const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
     setCheckoutError('');
 
-    if (!customerName.trim() || !customerPhone.trim() || !address.trim()) {
-      setCheckoutError('يرجى ملء كافة الحقول الإلزامية المطلوبة (الاسم الكامل، رقم الهاتف، العنوان التفصيلي).');
+    if (!customerName.trim() || !customerPhone.trim() || !address.trim() || !governorate) {
+      setCheckoutError('يرجى ملء كافة الحقول الإلزامية المطلوبة (الاسم الكامل، رقم الهاتف، المحافظة، العنوان التفصيلي).');
       return;
     }
 
@@ -76,10 +79,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     });
 
     // Create order for each shop
-    Object.entries(itemsByShop).forEach(([shopId, items]) => {
+    for (const [shopId, items] of Object.entries(itemsByShop)) {
       const firstItem = items[0];
       const shopName = firstItem.product.shopName || 'متجر الشريك';
       const orderNumber = `ORD-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const fullAddressString = `محافظة ${governorate} - ${address.trim()}`;
 
       const newOrder: ProductOrder = {
         id: `order_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
@@ -89,7 +93,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         customerId: userProfile?.uid || `guest_${Date.now()}`,
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
-        customerAddress: address.trim(),
+        customerAddress: fullAddressString,
         customerNotes: customerNotes.trim() || undefined,
         items: items.map((it) => ({
           productId: it.product.id,
@@ -105,8 +109,35 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         updatedAt: new Date().toISOString(),
       };
 
+      // Save order to MockDataService & Firestore
       MockDataService.addProductOrder(newOrder);
-    });
+      try {
+        await setOrderInFirestore(newOrder);
+      } catch (err) {
+        console.warn('Failed to save order in Firestore:', err);
+      }
+
+      // Send order notification to shop owner
+      const shopObj = MockDataService.getShops().find((s) => s.id === shopId);
+      const ownerTargetId = shopObj?.ownerId || 'shop_owner_1';
+      const notifObj: AppNotification = {
+        id: `notif_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        userId: ownerTargetId,
+        title: 'طلب شراء جديد 🛍️',
+        message: `وصلك طلب شراء جديد برقم ${orderNumber} من الزبون ${customerName.trim()} (${customerPhone.trim()}) - ${governorate}. المجموع: ${formatIQD(newOrder.totalIQD)}`,
+        type: 'info',
+        category: 'order',
+        createdAt: new Date().toISOString(),
+        read: false,
+      };
+
+      MockDataService.addNotification(notifObj);
+      try {
+        await setNotificationInFirestore(notifObj);
+      } catch (err) {
+        console.warn('Failed to save order notification in Firestore:', err);
+      }
+    }
 
     setOrderSuccess(true);
     setTimeout(() => {
@@ -215,10 +246,24 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   onChange={(e) => setCustomerPhone(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
                 />
+                <div>
+                  <label className="block text-slate-400 mb-1">المحافظة *</label>
+                  <select
+                    value={governorate}
+                    onChange={(e) => setGovernorate(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
+                  >
+                    {IRAQI_GOVERNORATES.map((gov) => (
+                      <option key={gov} value={gov}>
+                        {gov}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <input
                   type="text"
                   required
-                  placeholder="العنوان التفصيلي (المدينة / الشارع)"
+                  placeholder="العنوان التفصيلي (المنطقة / الشارع / أقرب نقطة دالة)"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"

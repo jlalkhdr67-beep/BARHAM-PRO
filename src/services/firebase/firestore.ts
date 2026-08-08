@@ -11,7 +11,7 @@ import {
   onSnapshot
 } from 'firebase/firestore';
 import { db } from './config';
-import { UserProfile, Shop, MaintenanceTicket, Product, Invoice, ShopRequest, Warranty, Offer, Staff, AppNotification } from '../../types';
+import { UserProfile, Shop, MaintenanceTicket, Product, Invoice, ShopRequest, Warranty, Offer, Staff, AppNotification, ProductOrder } from '../../types';
 
 // USERS COLLECTION: users/{uid}
 export const USERS_COLLECTION = 'users';
@@ -66,6 +66,16 @@ export async function updateUserProfile(uid: string, updates: Partial<UserProfil
     await updateDoc(userDocRef, updateData);
   } catch (error) {
     console.warn('Error updating user profile in Firestore:', error);
+  }
+}
+
+export async function deleteUserFromFirestore(uid: string): Promise<void> {
+  try {
+    const userDocRef = doc(db, USERS_COLLECTION, uid);
+    await deleteDoc(userDocRef);
+    console.log(`[Firestore Success] Deleted user '${uid}' from Firestore`);
+  } catch (error) {
+    console.warn('Error deleting user from Firestore:', error);
   }
 }
 
@@ -235,6 +245,29 @@ export async function setTicketInFirestore(ticket: MaintenanceTicket): Promise<v
   }
 }
 
+export async function deleteTicketFromFirestore(ticketId: string): Promise<void> {
+  try {
+    const ref = doc(db, TICKETS_COLLECTION, ticketId);
+    await deleteDoc(ref);
+  } catch (error) {
+    console.warn('Error deleting ticket from Firestore:', error);
+  }
+}
+
+export function subscribeToTicketsFromFirestore(callback: (tickets: MaintenanceTicket[]) => void) {
+  try {
+    return onSnapshot(collection(db, TICKETS_COLLECTION), (snap) => {
+      const list = snap.docs.map((d) => d.data() as MaintenanceTicket);
+      callback(list);
+    }, (error) => {
+      console.warn('Firestore tickets subscription error:', error);
+    });
+  } catch (err) {
+    console.warn('Error setting up tickets listener:', err);
+    return () => {};
+  }
+}
+
 // PRODUCTS COLLECTION: products/{productId}
 export const PRODUCTS_COLLECTION = 'products';
 
@@ -255,6 +288,112 @@ export async function setProductInFirestore(product: Product): Promise<void> {
   } catch (error) {
     console.error('Error saving product to Firestore:', error);
     throw error;
+  }
+}
+
+export async function deleteProductFromFirestore(productId: string): Promise<void> {
+  try {
+    const ref = doc(db, PRODUCTS_COLLECTION, productId);
+    await deleteDoc(ref);
+  } catch (error) {
+    console.warn('Error deleting product from Firestore:', error);
+  }
+}
+
+export async function deleteAllProductsFromFirestore(): Promise<void> {
+  try {
+    const snap = await getDocs(collection(db, PRODUCTS_COLLECTION));
+    const deletePromises = snap.docs.map((d) => deleteDoc(d.ref));
+    await Promise.all(deletePromises);
+  } catch (error) {
+    console.warn('Error deleting all products from Firestore:', error);
+  }
+}
+
+export function subscribeToProductsFromFirestore(callback: (products: Product[]) => void) {
+  try {
+    return onSnapshot(collection(db, PRODUCTS_COLLECTION), (snap) => {
+      const list = snap.docs.map((d) => d.data() as Product);
+      callback(list);
+    }, (error) => {
+      console.warn('Firestore products subscription error:', error);
+    });
+  } catch (err) {
+    console.warn('Error setting up products listener:', err);
+    return () => {};
+  }
+}
+
+// ORDERS COLLECTION: product_orders/{orderId}
+export const ORDERS_COLLECTION = 'product_orders';
+
+export async function getAllOrdersFromFirestore(): Promise<ProductOrder[]> {
+  try {
+    const snap = await getDocs(collection(db, ORDERS_COLLECTION));
+    return snap.docs.map(d => d.data() as ProductOrder);
+  } catch (error) {
+    console.error('Error fetching orders from Firestore:', error);
+    return [];
+  }
+}
+
+export async function setOrderInFirestore(order: ProductOrder): Promise<void> {
+  try {
+    const ref = doc(db, ORDERS_COLLECTION, order.id);
+    await setDoc(ref, order, { merge: true });
+  } catch (error) {
+    console.error('Error saving order to Firestore:', error);
+    throw error;
+  }
+}
+
+export function subscribeToOrdersFromFirestore(callback: (orders: ProductOrder[]) => void) {
+  try {
+    return onSnapshot(collection(db, ORDERS_COLLECTION), (snap) => {
+      const list = snap.docs.map((d) => d.data() as ProductOrder);
+      callback(list);
+    }, (error) => {
+      console.warn('Firestore orders subscription error:', error);
+    });
+  } catch (err) {
+    console.warn('Error setting up orders listener:', err);
+    return () => {};
+  }
+}
+
+// NOTIFICATIONS COLLECTION: notifications/{notificationId}
+export const NOTIFICATIONS_COLLECTION = 'notifications';
+
+export async function getAllNotificationsFromFirestore(): Promise<AppNotification[]> {
+  try {
+    const snap = await getDocs(collection(db, NOTIFICATIONS_COLLECTION));
+    return snap.docs.map(d => d.data() as AppNotification);
+  } catch (error) {
+    console.error('Error fetching notifications from Firestore:', error);
+    return [];
+  }
+}
+
+export async function setNotificationInFirestore(notif: AppNotification): Promise<void> {
+  try {
+    const ref = doc(db, NOTIFICATIONS_COLLECTION, notif.id);
+    await setDoc(ref, notif, { merge: true });
+  } catch (error) {
+    console.error('Error saving notification to Firestore:', error);
+  }
+}
+
+export function subscribeToNotificationsFromFirestore(callback: (notifications: AppNotification[]) => void) {
+  try {
+    return onSnapshot(collection(db, NOTIFICATIONS_COLLECTION), (snap) => {
+      const list = snap.docs.map((d) => d.data() as AppNotification);
+      callback(list);
+    }, (error) => {
+      console.warn('Firestore notifications subscription error:', error);
+    });
+  } catch (err) {
+    console.warn('Error setting up notifications listener:', err);
+    return () => {};
   }
 }
 
@@ -280,3 +419,59 @@ export async function setInvoiceInFirestore(invoice: Invoice): Promise<void> {
     throw error;
   }
 }
+
+export async function deleteInvoiceFromFirestore(invoiceId: string): Promise<void> {
+  try {
+    const ref = doc(db, INVOICES_COLLECTION, invoiceId);
+    await deleteDoc(ref);
+  } catch (error) {
+    console.warn('Error deleting invoice from Firestore:', error);
+  }
+}
+
+export function subscribeToInvoicesFromFirestore(callback: (invoices: Invoice[]) => void) {
+  try {
+    return onSnapshot(collection(db, INVOICES_COLLECTION), (snap) => {
+      const list = snap.docs.map((d) => d.data() as Invoice);
+      callback(list);
+    }, (error) => {
+      console.warn('Firestore invoices subscription error:', error);
+    });
+  } catch (err) {
+    console.warn('Error setting up invoices listener:', err);
+    return () => {};
+  }
+}
+
+export async function deleteAllInvoicesFromFirestore(): Promise<void> {
+  try {
+    const snap = await getDocs(collection(db, INVOICES_COLLECTION));
+    const deletePromises = snap.docs.map((d) => deleteDoc(d.ref));
+    await Promise.all(deletePromises);
+    console.log(`[Firestore Success] Deleted all ${snap.docs.length} invoices from Firestore`);
+  } catch (error) {
+    console.warn('Error deleting all invoices from Firestore:', error);
+  }
+}
+
+export async function deleteAllTicketsFromFirestore(): Promise<void> {
+  try {
+    const snap = await getDocs(collection(db, TICKETS_COLLECTION));
+    const deletePromises = snap.docs.map((d) => deleteDoc(d.ref));
+    await Promise.all(deletePromises);
+    console.log(`[Firestore Success] Deleted all ${snap.docs.length} tickets from Firestore`);
+  } catch (error) {
+    console.warn('Error deleting all tickets from Firestore:', error);
+  }
+}
+
+export async function deleteAllNotificationsFromFirestore(): Promise<void> {
+  try {
+    const snap = await getDocs(collection(db, NOTIFICATIONS_COLLECTION));
+    const deletePromises = snap.docs.map((d) => deleteDoc(d.ref));
+    await Promise.all(deletePromises);
+  } catch (error) {
+    console.warn('Error deleting all notifications from Firestore:', error);
+  }
+}
+
