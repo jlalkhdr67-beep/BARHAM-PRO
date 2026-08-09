@@ -282,21 +282,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
       }
     });
 
-    const fallbackInterval = setInterval(() => {
-      setTickets(MockDataService.getTickets());
-      setProductOrders(MockDataService.getProductOrders());
-      setProducts(MockDataService.getProducts());
-      setInvoices(MockDataService.getInvoices());
-      setOffersList(MockDataService.getOffers());
-    }, 3000);
-
     return () => {
       unsubProducts();
       unsubTickets();
       unsubOrders();
       unsubInvoices();
       unsubShops();
-      clearInterval(fallbackInterval);
     };
   }, [userProfile]);
 
@@ -2950,7 +2941,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
             </p>
 
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 MockDataService.updateProductOrderStatus(
                   selectedOrderForAction.id,
@@ -2959,6 +2950,16 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
                   orderDeliveryDate.trim() || '',
                   orderDeliveryTime.trim() || ''
                 );
+                // Also update in Firestore to sync with customer
+                try {
+                  const updatedOrder = MockDataService.getProductOrders().find(o => o.id === selectedOrderForAction.id);
+                  if (updatedOrder) {
+                    await setOrderInFirestore(updatedOrder);
+                  }
+                } catch (err) {
+                  console.error('Error saving updated order to Firestore:', err);
+                }
+                
                 // Refresh data
                 setProductOrders(MockDataService.getProductOrders());
                 setSelectedOrderForAction(null);

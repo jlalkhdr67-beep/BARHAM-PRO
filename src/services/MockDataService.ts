@@ -50,12 +50,6 @@ function ensureCleanSystemStorage(): void {
     if (version !== CURRENT_VERSION) {
       Object.values(STORAGE_KEYS).forEach((k) => localStorage.removeItem(k));
       localStorage.setItem(STORAGE_VERSION_KEY, CURRENT_VERSION);
-      // Asynchronously clear any non-owner users, products, invoices, tickets, and notifications from Firestore
-      deleteAllNonOwnerUsersFromFirestore().catch((e) => console.warn('Firestore purge error:', e));
-      deleteAllProductsFromFirestore().catch((e) => console.warn('Firestore products purge error:', e));
-      deleteAllInvoicesFromFirestore().catch((e) => console.warn('Firestore invoices purge error:', e));
-      deleteAllTicketsFromFirestore().catch((e) => console.warn('Firestore tickets purge error:', e));
-      deleteAllNotificationsFromFirestore().catch((e) => console.warn('Firestore notifications purge error:', e));
     }
   } catch (e) {
     console.warn('Error clearing legacy storage:', e);

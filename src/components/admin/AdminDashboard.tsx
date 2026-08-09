@@ -232,21 +232,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
       MockDataService.saveTickets(list);
     });
 
-    const fallbackInterval = setInterval(() => {
-      setShops(MockDataService.getShops());
-      setShopRequests(MockDataService.getShopRequests());
-      setUsers(MockDataService.getUsers());
-      setInvoices(MockDataService.getInvoices());
-      setTickets(MockDataService.getTickets());
-    }, 3000);
-
     return () => {
       unsubRequests();
       unsubShops();
       unsubUsers();
       unsubInvoices();
       unsubTickets();
-      clearInterval(fallbackInterval);
     };
   }, []);
 
