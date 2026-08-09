@@ -191,12 +191,20 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
       setCustomerNotifications(list);
     });
 
+    const fallbackInterval = setInterval(() => {
+      setShops(MockDataService.getShops());
+      setProducts(MockDataService.getProducts());
+      setMaintenanceTickets(MockDataService.getTickets());
+      setCustomerOrders(MockDataService.getProductOrders());
+    }, 3000);
+
     return () => {
       unsubShops();
       unsubProducts();
       unsubTickets();
       unsubOrders();
       unsubNotifications();
+      clearInterval(fallbackInterval);
     };
   }, [userProfile]);
 

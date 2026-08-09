@@ -129,6 +129,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
   const [offers, setOffers] = useState<Offer[]>([]);
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [processingRequests, setProcessingRequests] = useState<Set<string>>(new Set());
 
   // Filters and Search States
   const [shopFilterStatus, setShopFilterStatus] = useState<string>('all');
@@ -231,12 +232,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
       MockDataService.saveTickets(list);
     });
 
+    const fallbackInterval = setInterval(() => {
+      setShops(MockDataService.getShops());
+      setShopRequests(MockDataService.getShopRequests());
+      setUsers(MockDataService.getUsers());
+      setInvoices(MockDataService.getInvoices());
+      setTickets(MockDataService.getTickets());
+    }, 3000);
+
     return () => {
       unsubRequests();
       unsubShops();
       unsubUsers();
       unsubInvoices();
       unsubTickets();
+      clearInterval(fallbackInterval);
     };
   }, []);
 
@@ -404,6 +414,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
 
   // Handlers for Shop Requests
   const handleApproveShopRequest = async (request: ShopRequest) => {
+    if (processingRequests.has(request.id)) return;
+    setProcessingRequests((prev) => new Set(prev).add(request.id));
+    
     try {
       let targetOwnerId = request.ownerId;
       if (!targetOwnerId) {
@@ -488,10 +501,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
       await fetchAdminData();
     } catch (err) {
       console.error('Error approving shop request:', err);
+    } finally {
+      setProcessingRequests((prev) => {
+        const next = new Set(prev);
+        next.delete(request.id);
+        return next;
+      });
     }
   };
 
   const handleRejectShopRequest = async (requestId: string, ownerId?: string) => {
+    if (processingRequests.has(requestId)) return;
+    setProcessingRequests((prev) => new Set(prev).add(requestId));
     try {
       MockDataService.updateShopRequest(requestId, { status: 'rejected' });
       try {
@@ -510,6 +531,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
       await fetchAdminData();
     } catch (err) {
       console.error('Error rejecting shop request:', err);
+    } finally {
+      setProcessingRequests((prev) => {
+        const next = new Set(prev);
+        next.delete(requestId);
+        return next;
+      });
     }
   };
 
@@ -1124,15 +1151,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectShop }) 
                   <div className="flex items-center gap-2 pt-2 border-t border-slate-800">
                     <button
                       onClick={() => handleApproveShopRequest(req)}
-                      className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs py-3 rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-600/20"
+                      disabled={processingRequests.has(req.id)}
+                      className="flex-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs py-3 rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-600/20"
                     >
                       <Check className="w-4 h-4" />
-                      <span>موافقة وإنشاء المحل</span>
+                      <span>{processingRequests.has(req.id) ? 'جاري الموافقة...' : 'موافقة وإنشاء المحل'}</span>
                     </button>
 
                     <button
                       onClick={() => handleRejectShopRequest(req.id, req.ownerId)}
-                      className="bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 font-bold text-xs px-4 py-3 rounded-xl transition-all flex items-center gap-1"
+                      disabled={processingRequests.has(req.id)}
+                      className="bg-red-500/10 hover:bg-red-500/20 disabled:opacity-50 disabled:cursor-not-allowed text-red-400 border border-red-500/30 font-bold text-xs px-4 py-3 rounded-xl transition-all flex items-center gap-1"
                     >
                       <X className="w-4 h-4" />
                       <span>رفض الطلب</span>

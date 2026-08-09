@@ -42,7 +42,7 @@ const STORAGE_KEYS = {
 
 // Storage Version to force reset when system demo data is wiped
 const STORAGE_VERSION_KEY = 'barham_storage_version';
-const CURRENT_VERSION = 'v2026_zero_everything_fresh_v23';
+const CURRENT_VERSION = 'v2026_zero_everything_fresh_v24';
 
 function ensureCleanSystemStorage(): void {
   try {

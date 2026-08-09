@@ -268,11 +268,20 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
       MockDataService.saveInvoices(list);
     });
 
+    const fallbackInterval = setInterval(() => {
+      setTickets(MockDataService.getTickets());
+      setProductOrders(MockDataService.getProductOrders());
+      setProducts(MockDataService.getProducts());
+      setInvoices(MockDataService.getInvoices());
+      setOffersList(MockDataService.getOffers());
+    }, 3000);
+
     return () => {
       unsubProducts();
       unsubTickets();
       unsubOrders();
       unsubInvoices();
+      clearInterval(fallbackInterval);
     };
   }, [userProfile]);
 
@@ -1602,12 +1611,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
           <div className="flex justify-between items-center">
             <h3 className="text-lg font-black text-white">إدارة طلبات الصيانة والموافقة عليها</h3>
             <span className="text-xs text-amber-400 font-bold bg-amber-500/10 border border-amber-500/20 px-3 py-1 rounded-full">
-              عدد الطلبات بانتظار موافقة المالك: {tickets.filter(t => t.status === 'pending_owner_approval').length}
+              عدد الطلبات بانتظار موافقة المالك: {shopTickets.filter(t => t.status === 'pending_owner_approval').length}
             </span>
           </div>
 
           <div className="space-y-3">
-            {tickets.map((t) => {
+            {shopTickets.map((t) => {
               const isPendingApproval = t.status === 'pending_owner_approval';
               const isRejected = t.status === 'rejected';
 
@@ -3074,9 +3083,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
           className={`flex flex-col items-center gap-1 relative transition-colors ${activeSubTab === 'maintenance' ? 'text-blue-500 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
         >
           <Wrench className="w-5 h-5" />
-          {tickets.filter(t => t.status === 'pending_owner_approval').length > 0 && (
+          {shopTickets.filter(t => t.status === 'pending_owner_approval').length > 0 && (
             <span className="absolute -top-1 right-2 bg-red-500 text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center animate-pulse">
-              {tickets.filter(t => t.status === 'pending_owner_approval').length}
+              {shopTickets.filter(t => t.status === 'pending_owner_approval').length}
             </span>
           )}
           <span className="text-[11px]">الصيانة</span>
