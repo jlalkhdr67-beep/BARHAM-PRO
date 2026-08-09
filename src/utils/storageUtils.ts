@@ -52,10 +52,21 @@ export async function uploadProductImage(
 
           // Convert to compressed JPEG Data URL
           const compressedDataUrl = canvas.toDataURL('image/jpeg', quality);
+          
+          if (compressedDataUrl.length > 1300000) {
+            reject(new Error('الصورة كبيرة جداً حتى بعد الضغط. يرجى اختيار صورة بحجم أصغر.'));
+            return;
+          }
+          
           resolve(compressedDataUrl);
         } catch (err) {
           console.warn('Canvas image compression fallback:', err);
-          resolve(event.target?.result as string);
+          const rawResult = event.target?.result as string;
+          if (rawResult && rawResult.length > 1300000) {
+             reject(new Error('الصورة كبيرة جداً ولا يمكن حفظها. يرجى اختيار صورة أصغر.'));
+             return;
+          }
+          resolve(rawResult);
         }
       };
       img.onerror = (err) => reject(err);

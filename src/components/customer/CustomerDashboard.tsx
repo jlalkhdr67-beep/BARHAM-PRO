@@ -372,6 +372,12 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (shops.length > 0 && !selectedShopId) {
+      setSelectedShopId(shops[0].id);
+    }
+  }, [shops, selectedShopId]);
+
   const handleCreateMaintenanceTicket = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -401,7 +407,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
         deviceColor,
         serialNumber,
         issueDescription,
-        deviceImage: deviceImage || undefined,
+        deviceImage: deviceImage || '',
         status: 'pending_owner_approval',
         progressPercent: 0,
         estimatedCostIQD: 0,

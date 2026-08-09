@@ -758,7 +758,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
         title: offerTitle,
         description: offerDesc,
         discountPercentage: Number(offerDiscount),
-        code: offerCode || undefined,
+        code: offerCode || '',
         bannerUrl: offerBannerUrl,
       });
     } else {
@@ -771,7 +771,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
         discountPercentage: Number(offerDiscount),
         bannerUrl: offerBannerUrl,
         validUntil: '2026-12-31',
-        code: offerCode || undefined,
+        code: offerCode || '',
       };
       MockDataService.addOffer(newOffer);
     }
@@ -2955,9 +2955,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
                 MockDataService.updateProductOrderStatus(
                   selectedOrderForAction.id,
                   newOrderStatus,
-                  orderActionNotes.trim() || undefined,
-                  orderDeliveryDate.trim() || undefined,
-                  orderDeliveryTime.trim() || undefined
+                  orderActionNotes.trim() || '',
+                  orderDeliveryDate.trim() || '',
+                  orderDeliveryTime.trim() || ''
                 );
                 // Refresh data
                 setProductOrders(MockDataService.getProductOrders());

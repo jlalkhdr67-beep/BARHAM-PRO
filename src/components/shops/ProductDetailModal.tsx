@@ -140,7 +140,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
       customerName: resName.trim(),
       customerPhone: resPhone.trim(),
       customerAddress: fullAddress,
-      customerNotes: resNotes.trim() || undefined,
+      customerNotes: resNotes.trim() || '',
       items: [
         {
           productId: product.id,

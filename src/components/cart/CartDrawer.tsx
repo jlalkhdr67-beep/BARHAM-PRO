@@ -94,7 +94,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
         customerAddress: fullAddressString,
-        customerNotes: customerNotes.trim() || undefined,
+        customerNotes: customerNotes.trim() || '',
         items: items.map((it) => ({
           productId: it.product.id,
           productName: it.product.name,
