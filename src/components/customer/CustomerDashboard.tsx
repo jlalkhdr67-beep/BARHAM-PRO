@@ -492,12 +492,19 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
       s.description.includes(searchQuery)
   );
 
-  const filteredProducts = products.filter(
-    (p) =>
-      p.name.includes(searchQuery) ||
-      p.category.includes(searchQuery) ||
-      p.shopName?.includes(searchQuery)
-  );
+  const filteredProducts = products.filter((p) => {
+    const q = searchQuery.toLowerCase();
+    return (
+      p.name.toLowerCase().includes(q) ||
+      p.category.toLowerCase().includes(q) ||
+      (p.shopName && p.shopName.toLowerCase().includes(q))
+    );
+  });
+
+  const myMaintenanceTickets = useMemo(() => {
+    if (!userProfile?.uid) return [];
+    return maintenanceTickets.filter((t) => t.customerId === userProfile.uid);
+  }, [maintenanceTickets, userProfile]);
 
   return (
     <div className="space-y-8 pb-16 relative">
@@ -555,7 +562,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             <Wrench className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-xl font-black text-white">{maintenanceTickets.length}</div>
+            <div className="text-xl font-black text-white">{myMaintenanceTickets.length}</div>
             <div className="text-xs text-slate-400 font-medium">طلبات الصيانة الخاصة بي</div>
           </div>
         </div>
@@ -568,7 +575,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
             <Smartphone className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-xl font-black text-white">{maintenanceTickets.length}</div>
+            <div className="text-xl font-black text-white">{myMaintenanceTickets.length}</div>
             <div className="text-xs text-slate-400 font-medium">أجهزتي المسجلة</div>
           </div>
         </div>
@@ -1009,7 +1016,8 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
                 const shopProducts = products.filter((p) => {
                   const isShop = p.shopId === selectedMarketShop.id;
                   const matchCat = selectedMarketCategory === 'الكل' || p.category.includes(selectedMarketCategory);
-                  const matchQuery = p.name.includes(marketProductSearch) || p.description.includes(marketProductSearch);
+                  const q = marketProductSearch.toLowerCase();
+                  const matchQuery = p.name.toLowerCase().includes(q) || (p.description && p.description.toLowerCase().includes(q));
                   return isShop && matchCat && matchQuery;
                 });
 
@@ -1186,7 +1194,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({
           <div>
             <h4 className="text-lg font-black text-white mb-4">طلبات الصيانة وتتبع الحالة</h4>
             <div className="space-y-4">
-              {maintenanceTickets.map((ticket) => {
+              {myMaintenanceTickets.map((ticket) => {
                 const isPending = ticket.status === 'pending_owner_approval';
                 const isAwaitingApproval = ticket.status === 'awaiting_approval';
                 const isRejected = ticket.status === 'rejected';

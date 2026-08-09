@@ -57,6 +57,7 @@ import {
   subscribeToOrdersFromFirestore,
   subscribeToNotificationsFromFirestore,
   subscribeToInvoicesFromFirestore,
+  subscribeToShopsFromFirestore,
   updateUserProfile as updateFirestoreUserProfile
 } from '../../services/firebase';
 import { IRAQI_GOVERNORATES } from '../../utils/governorates';
@@ -268,6 +269,19 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
       MockDataService.saveInvoices(list);
     });
 
+    const unsubShops = subscribeToShopsFromFirestore((firestoreShops) => {
+      const list = firestoreShops || [];
+      MockDataService.saveShops(list);
+      
+      // Update current shop if it's missing or needs updating
+      if (userProfile) {
+        const targetShop = list.find((s) => s.ownerId === userProfile.uid || s.id === userProfile.shopId);
+        if (targetShop) {
+          setCurrentShop(targetShop);
+        }
+      }
+    });
+
     const fallbackInterval = setInterval(() => {
       setTickets(MockDataService.getTickets());
       setProductOrders(MockDataService.getProductOrders());
@@ -281,6 +295,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
       unsubTickets();
       unsubOrders();
       unsubInvoices();
+      unsubShops();
       clearInterval(fallbackInterval);
     };
   }, [userProfile]);
