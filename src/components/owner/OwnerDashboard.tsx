@@ -3108,11 +3108,11 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewStore }
         </button>
 
         <button
-          onClick={() => { setActiveSubTab('more'); setMoreSubTab('users'); }}
-          className={`flex flex-col items-center gap-1 transition-colors cursor-pointer ${activeSubTab === 'users' || (activeSubTab === 'more' && moreSubTab === 'users') ? 'text-purple-400 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
+          onClick={() => { setActiveSubTab('invoices'); }}
+          className={`flex flex-col items-center gap-1 transition-colors cursor-pointer ${activeSubTab === 'invoices' || (activeSubTab === 'more' && moreSubTab === 'invoices') ? 'text-emerald-500 font-bold' : 'text-slate-400 hover:text-slate-200'}`}
         >
-          <Users className="w-5 h-5" />
-          <span className="text-[11px]">المستخدمين</span>
+          <Receipt className="w-5 h-5" />
+          <span className="text-[11px]">الفواتير</span>
         </button>
 
         <button
